@@ -103,7 +103,7 @@ pre.notes{white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,Consolas,monosp
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 // ---- Firebase bridge: gives the field app the same storage calls it used inside Claude ----
-window.__fbReady=new Promise(r=>{window.__fbResolve=r;setTimeout(()=>r(null),12000)});
+window.__fbReady=new Promise(r=>{window.__fbResolve=r;window.__fbTimer=setTimeout(()=>r(null),12000)});
 window.__assetCache=new Map();
 window.assetSrc=function(id){const c=window.__assetCache.get(id);if(c)return c;window.__fbReady.then(fb=>fb&&fb.loadAsset&&fb.loadAsset(id));return''};
 window.claude={async use(k){const fb=await window.__fbReady;if(k==='downloads')return{async save({filename,data}){const type=/\.csv$/i.test(filename)?'text/csv':/\.json$/i.test(filename)?'application/json':'text/html';const b=data instanceof Blob?data:new Blob([data],{type});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000)}};if(!fb)return null;return fb.use(k)}};
@@ -117,7 +117,7 @@ try{
  const {initializeApp}=await import(G+'firebase-app.js');
  const {getAuth,GoogleAuthProvider,signInWithPopup,signInWithRedirect,getRedirectResult,signOut}=await import(G+'firebase-auth.js');
  const {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,getDocs,getDoc,setDoc,deleteDoc}=await import(G+'firebase-firestore.js');
- const app=initializeApp(firebaseConfig),auth=getAuth(app);
+ clearTimeout(window.__fbTimer);const app=initializeApp(firebaseConfig),auth=getAuth(app);
  const fs=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
  try{await getRedirectResult(auth)}catch(e){}
  await auth.authStateReady();
