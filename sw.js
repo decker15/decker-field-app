@@ -6,5 +6,5 @@ self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;const u=new URL(r.url);
  if(u.origin===location.origin){e.respondWith(fetch(r).then(res=>{const cp=res.clone();caches.open(SHELL).then(c=>c.put(r,cp));return res}).catch(()=>caches.match(r).then(m=>m||caches.match('./index.html'))));return}
  if(['unpkg.com','www.gstatic.com','fonts.googleapis.com','fonts.gstatic.com'].includes(u.hostname)){e.respondWith(caches.match(r).then(m=>m||fetch(r).then(res=>{const cp=res.clone();caches.open(LIBS).then(c=>c.put(r,cp));return res})));return}
- if(u.hostname==='orthos.its.ny.gov'||u.hostname==='tile.openstreetmap.org'){e.respondWith(caches.open(TILES).then(c=>c.match(r).then(m=>m||fetch(r).then(res=>{c.put(r,res.clone());return res}))));return}
+ if(u.hostname==='orthos.its.ny.gov'||u.hostname==='tile.openstreetmap.org'||((u.hostname==='fwspublicservices.wim.usgs.gov'||u.hostname==='gisservices.dec.ny.gov')&&u.pathname.endsWith('/export'))){e.respondWith(caches.open(TILES).then(c=>c.match(r).then(m=>m||fetch(r).then(res=>{c.put(r,res.clone());return res}))));return}
 });
