@@ -327,6 +327,25 @@
     return apps;
   }
 
-  const api = { LEGS, DIRS, turnOf, legOf, parseTs, parseCSV, bins, peakHour, peaks, totals, signal, vc, demo, stat, BIN, osmApproaches, assignPhases, parseTurns };
+  // Share of vehicles arriving while their through phase is green (for the HCM progression factor).
+  function arrivalsOnGreen(veh, sig, approaches, t0, t1) {
+    const r = signal(sig.filter(e => e.t >= t0 - 300000 && e.t < t1)); if (!r) return {};
+    const at = (p, t) => {
+      const iv = r.iv[p]; if (!iv || !iv.length) return null;
+      let lo = 0, hi = iv.length - 1, k = -1;
+      while (lo <= hi) { const m = (lo + hi) >> 1; if (iv[m].t <= t) { k = m; lo = m + 1; } else hi = m - 1; }
+      return k < 0 ? null : iv[k].s;
+    };
+    const out = {};
+    (approaches || []).forEach(a => {
+      const p = +a.phaseT; if (!p || !r.iv[p]) return;
+      let n = 0, g = 0;
+      veh.forEach(v => { if (v.a !== a.dir || v.t < t0 || v.t >= t1 || !'TR'.includes(v.m)) return; const s = at(p, v.t); if (s == null) return; n++; if (s === 'G') g++; });
+      if (n >= 20) out[a.dir] = +(g / n).toFixed(2);
+    });
+    return out;
+  }
+
+  const api = { LEGS, DIRS, turnOf, legOf, parseTs, parseCSV, bins, peakHour, peaks, totals, signal, vc, demo, stat, BIN, osmApproaches, assignPhases, parseTurns, arrivalsOnGreen };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TA = api;
 })(this);

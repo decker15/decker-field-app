@@ -56,6 +56,7 @@ canvas{max-width:100%}
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="analysis.js"></script>
+<script src="hcm.js"></script>
 <script>
 'use strict';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -82,7 +83,7 @@ const idb=(()=>{let dbp;const open=()=>dbp||(dbp=new Promise((ok,no)=>{const r=i
  return{get:k=>tx('readonly',s=>s.get(k)),set:(k,v)=>tx('readwrite',s=>s.put(v,k)),del:k=>tx('readwrite',s=>s.delete(k))}})();
 
 // ---------- state ----------
-const TABS=[['sites','Sites'],['setup','Setup & map'],['units','Recorder units'],['data','Counts'],['signal','Signal timing'],['report','Report']];
+const TABS=[['sites','Sites'],['setup','Setup & map'],['units','Recorder units'],['data','Counts'],['signal','Signal timing'],['hcm','HCM analysis'],['report','Report']];
 let tab=localStorage.getItem('dtr.tab')||'sites';
 let data=null,dataFor=null; // parsed events for current site
 let win='all'; // signal analysis window
@@ -101,15 +102,15 @@ async function render(){if(map){map.remove();map=null}
  if(!site()&&sites.length){curId=sites[0].id}
  if(tab!=='sites'&&!site())tab='sites';
  pickSites();navs();await loadData();
- const v=$('#view');v.innerHTML=({sites:SITES,setup:SETUP,units:UNITS,data:DATA,signal:SIGNAL,report:REPORT}[tab])();
- ({setup:afterSetup,units:afterUnits,data:afterData,signal:afterSignal}[tab]||(()=>{}))();
+ const v=$('#view');v.innerHTML=({sites:SITES,setup:SETUP,units:UNITS,data:DATA,signal:SIGNAL,hcm:HCMTAB,report:REPORT}[tab])();
+ ({setup:afterSetup,units:afterUnits,data:afterData,signal:afterSignal,hcm:hcmResults}[tab]||(()=>{}))();
  bind()}
 
 // generic two-way binding: data-k="path.to.field" on inputs inside the view
 function bind(){$$('#view [data-k]').forEach(el=>{el.addEventListener(el.type==='checkbox'||el.tagName==='SELECT'?'change':'input',()=>{
  const s=site();if(!s)return;const path=el.dataset.k.split('.');let o=s;for(let i=0;i<path.length-1;i++)o=o[path[i]];
  let v=el.type==='checkbox'?el.checked:el.value;if(el.dataset.num!=null)v=v===''?'':+v;o[path[path.length-1]]=v;save();
- if(el.dataset.k==='name')pickSites();if(el.dataset.re!=null)render()})})}
+ if(el.dataset.k==='name')pickSites();if(el.dataset.re!=null)render();else if(tab==='hcm')hcmResults()})})}
 
 // ---------- Sites ----------
 function SITES(){return`<h2>Study sites</h2>
@@ -324,6 +325,69 @@ function afterSignal(){const cv=$('#sigc');if(!cv)return;const r=TA.signal(sigWi
   r.iv[p].forEach(x=>{const a=Math.max(x.t,t0),b=Math.min(x.end??t1,t1);if(b<=a)return;ctx.fillStyle=({G:'#2ecc71',Y:'#f1c40f',R:'#e74c3c',D:'#555',F:'#e67e22'})[x.s];ctx.fillRect(sx(a),y,Math.max(1,sx(b)-sx(a)),18)})});
  ctx.fillStyle='#5b6472';for(let t=t0;t<=t1;t+=10000){const x=sx(t);ctx.fillRect(x,cv.height-16,1,5);if(((t-t0)/1000)%30===0)ctx.fillText(((t-t0)/1000)+'s',x-6,cv.height-2)}}
 
+
+// ---------- HCM analysis ----------
+const LT_MODES=[['perm','Permitted'],['prot','Protected'],['pp','Protected + permitted']];
+function hcmInit(s){const h=Object.assign(HCM.defaults(),{source:'manual'});
+ s.approaches.forEach(a=>{h.approaches[a.dir]={name:a.name,V:{L:0,T:0,R:0,U:0},lanes:a.lanes,L:a.L,T:a.T,R:a.R,phaseT:a.phaseT,phaseL:a.phaseL,w:12,grade:0,hv:'',phf:'',ltMode:a.phaseL?'pp':'perm',rtor:0,P:'',park:false,Nm:0,bus:0}});
+ [1,2,3,4,5,6,7,8].forEach(p=>h.phases[p]={G:'',Y:4,AR:1.5,pt:3});
+ s.approaches.forEach(a=>{[a.phaseT,a.phaseL].filter(Boolean).forEach(p=>{if(!h.phases[p].G)h.phases[p].G=p%2?10:30})});
+ return h}
+function hcmImport(){const s=site();if(!data||!data.veh.length){alert('Import recorder counts on the Counts tab first.');return}
+ const idx=+$('#hcmPk').value,pk=TA.peaks(TA.bins(data.veh))[idx];if(!pk||!pk.ph){alert('No counts in that period.');return}
+ const ph=pk.ph,h=hcmInit(s);h.source=`${pk.label}, ${fmtD(ph.start)} ${fmtT(ph.start)}–${fmtT(ph.end)}`;h.peakIdx=idx;h.phf=ph.phf;h.hv=ph.heavyPct;
+ Object.keys(h.approaches).forEach(d=>{const a=h.approaches[d];['L','T','R','U'].forEach(m=>a.V[m]=ph.mov[d+'-'+m]||0);a.V.T+=ph.mov[d+'-?']||0});
+ let sigMsg='no signal data, so enter the timing';
+ if(data.sig.length){const r=TA.signal(data.sig.filter(e=>e.t>=ph.start&&e.t<ph.end));
+  if(r&&r.cycle){h.C=+r.cycle.med.toFixed(0);h.ctrl=r.rows.some(x=>x.mode==='actuated')?'actuated':'pretimed';
+   [1,2,3,4,5,6,7,8].forEach(p=>{const x=r.rows.find(y=>y.p===p);h.phases[p]=x&&x.g?{G:+x.g.mean.toFixed(1),Y:x.y?+x.y.mean.toFixed(1):4,AR:x.ar?+x.ar.mean.toFixed(1):0,pt:3}:{G:'',Y:4,AR:1.5,pt:3}});
+   Object.values(h.approaches).forEach(a=>{const x=r.rows.find(y=>y.p===+a.phaseL);a.ltMode=x&&x.served?'pp':'perm'});
+   const P=TA.arrivalsOnGreen(data.veh,data.sig,Object.entries(h.approaches).map(([dir,a])=>({dir,phaseT:a.phaseT})),ph.start,ph.end);
+   Object.entries(P).forEach(([d,v])=>h.approaches[d].P=v);sigMsg=`cycle ${h.C} s and phase times measured in the same hour`}}
+ s.hcm=h;save();render();setTimeout(()=>{const m=$('#hcmMsg');if(m)m.textContent=`Imported ${pk.label} volumes, PHF ${ph.phf}, ${ph.heavyPct}% heavy vehicles; ${sigMsg}. Check lane widths, grades, left-turn modes and parking before you rely on the results.`},30)}
+function hcmManual(){const s=site();if(s.hcm&&!confirm('Start over with blank volumes?'))return;s.hcm=hcmInit(s);save();render()}
+function HCMTAB(){const s=site();const pk=data&&data.veh.length?TA.peaks(TA.bins(data.veh)):[];
+ const top=`<h2>HCM analysis — ${esc(s.name)}</h2>
+<div class="card noprint"><div class="row"><select id="hcmPk">${pk.map((p,i)=>p.ph?`<option value="${i}" ${s.hcm&&s.hcm.peakIdx===i?'selected':''}>${p.label}: ${fmtT(p.ph.start)}–${fmtT(p.ph.end)}, ${f0(p.ph.vol)} veh</option>`:'').join('')||'<option>No counts imported</option>'}</select>
+<button class="b" onclick="hcmImport()" ${pk.length?'':'disabled'}>Import from recorder</button><button class="b alt" onclick="hcmManual()">${s.hcm?'Start over (enter volumes)':'Enter volumes by hand'}</button></div>
+<p class="status" id="hcmMsg">Signalized intersection capacity and level of service using the Highway Capacity Manual method. Import brings in the peak-hour turning movements, PHF, heavy vehicles, cycle, phase times and the measured share of arrivals on green.</p></div>`;
+ if(!s.hcm)return top+(s.approaches.length?'':'<div class="card"><p>Add the approaches on the Setup & map tab first.</p></div>');
+ const h=s.hcm,ds=HCM.DIRS.filter(d=>h.approaches[d]);
+ const inp=(k,v,o={})=>`<input data-k="hcm.${k}" ${o.txt?'':'data-num type="number"'} step="${o.step||'any'}" value="${esc(v??'')}" style="width:${o.w||70}px" ${o.ph?`placeholder="${o.ph}"`:''}>`;
+ const row=(label,f,help)=>`<tr><th>${label}${help?` <span class="status" title="${esc(help)}">ⓘ</span>`:''}</th>${ds.map(d=>`<td>${f(d,h.approaches[d])}</td>`).join('')}</tr>`;
+ return top+`<div class="card"><h3>Intersection</h3><div class="row">
+<label>Cycle (s) ${inp('C',h.C)}</label><label>Control <select data-k="hcm.ctrl">${[['actuated','Actuated'],['pretimed','Pretimed']].map(([k,l])=>`<option value="${k}" ${h.ctrl===k?'selected':''}>${l}</option>`).join('')}</select></label>
+<label>Area <select data-k="hcm.area"><option value="other" ${h.area!=='cbd'?'selected':''}>Other</option><option value="cbd" ${h.area==='cbd'?'selected':''}>CBD</option></select></label>
+<label>PHF ${inp('phf',h.phf)}</label><label>Heavy % ${inp('hv',h.hv)}</label><label>Base sat. flow ${inp('s0',h.s0,{w:80})}</label><label>Period T (h) ${inp('T',h.T)}</label></div>
+<p class="status">Source: ${esc(h.source||'manual')}. Start-up lost time ${inp('l1',h.l1,{w:55})} s, extension of green ${inp('e',h.e,{w:55})} s.</p></div>
+<div class="card"><h3>Approaches</h3><div class="scroll"><table><tr><th></th>${ds.map(d=>`<th>${d}</th>`).join('')}</tr>
+${row('Street',(d,a)=>inp(`approaches.${d}.name`,a.name,{txt:1,w:110}))}
+${row('Left volume (veh/h)',(d,a)=>inp(`approaches.${d}.V.L`,a.V.L))}${row('Through volume',(d,a)=>inp(`approaches.${d}.V.T`,a.V.T))}${row('Right volume',(d,a)=>inp(`approaches.${d}.V.R`,a.V.R))}${row('U-turns',(d,a)=>inp(`approaches.${d}.V.U`,a.V.U))}
+${row('Total lanes',(d,a)=>inp(`approaches.${d}.lanes`,a.lanes))}${row('Lanes allowing left',(d,a)=>inp(`approaches.${d}.L`,a.L))}${row('Lanes allowing through',(d,a)=>inp(`approaches.${d}.T`,a.T))}${row('Lanes allowing right',(d,a)=>inp(`approaches.${d}.R`,a.R),'A shared through-right lane counts in both rows; total lanes tells the program which lanes are shared.')}
+${row('Left-turn mode',(d,a)=>`<select data-k="hcm.approaches.${d}.ltMode">${LT_MODES.map(([k,l])=>`<option value="${k}" ${a.ltMode===k?'selected':''}>${l}</option>`).join('')}</select>`)}
+${row('Through phase',(d,a)=>inp(`approaches.${d}.phaseT`,a.phaseT))}${row('Left phase',(d,a)=>inp(`approaches.${d}.phaseL`,a.phaseL))}
+${row('Lane width (ft)',(d,a)=>inp(`approaches.${d}.w`,a.w))}${row('Grade (%)',(d,a)=>inp(`approaches.${d}.grade`,a.grade))}
+${row('Heavy vehicles (%)',(d,a)=>inp(`approaches.${d}.hv`,a.hv,{ph:h.hv}))}${row('PHF',(d,a)=>inp(`approaches.${d}.phf`,a.phf,{ph:h.phf}))}
+${row('Right turn on red (veh/h)',(d,a)=>inp(`approaches.${d}.rtor`,a.rtor))}
+${row('Arrivals on green (0–1)',(d,a)=>inp(`approaches.${d}.P`,a.P,{ph:'random'}),'Share of through vehicles arriving on green. Measured by the recorder when signal data is available; blank = random arrivals.')}
+${row('On-street parking',(d,a)=>`<input type="checkbox" data-k="hcm.approaches.${d}.park" ${a.park?'checked':''}>`)}${row('Parking moves (/h)',(d,a)=>inp(`approaches.${d}.Nm`,a.Nm))}${row('Buses stopping (/h)',(d,a)=>inp(`approaches.${d}.bus`,a.bus))}
+</table></div><p class="status">Blank heavy % or PHF uses the intersection value. Pedestrian and bicycle effects on turning saturation flow aren't modeled yet.</p></div>
+<div class="card"><h3>Phase timing (seconds)</h3><div class="scroll"><table><tr><th>Phase</th>${[1,2,3,4,5,6,7,8].map(p=>`<th>φ${p}</th>`).join('')}</tr>
+${[['G','Green'],['Y','Yellow'],['AR','All red'],['pt','Passage time']].map(([k,l])=>`<tr><th>${l}</th>${[1,2,3,4,5,6,7,8].map(p=>`<td>${inp(`phases.${p}.${k}`,(h.phases[p]||{})[k],{w:60})}</td>`).join('')}</tr>`).join('')}
+</table></div><p class="status">Leave the green blank for phases that don't run. Effective green = green + extension − start-up lost time.</p></div>
+<div id="hcmOut"></div>`}
+function hcmResults(){const el=$('#hcmOut'),s=site();if(!el||!s||!s.hcm)return;let r;try{r=HCM.analyze(s.hcm)}catch(e){el.innerHTML=`<div class="card warn">Could not run the analysis: ${esc(e.message)}</div>`;return}
+ el.innerHTML=hcmResultsHtml(r,s.hcm)}
+function hcmResultsHtml(r,h){const typ={left:'Left',through:'Through',right:'Right'};
+ const col=l=>({A:'#2f7d4f',B:'#2f7d4f',C:'#7a8f1f',D:'#b7791f',E:'#c0562b',F:'#c0392b'})[l];
+ return`<div class="card"><h3>Results</h3><div class="kpi"><div><b style="color:${col(r.los)}">${r.los}</b><span>intersection LOS</span></div><div><b>${f1(r.delay)} s</b><span>control delay per vehicle</span></div><div><b>${r.Xc!=null?r.Xc.toFixed(2):'—'}</b><span>critical v/c (Xc)</span></div><div><b>${r.C} s</b><span>cycle · lost time ${f1(r.L)} s</span></div></div>
+${r.warn.length?`<div class="card warn" style="margin:0 0 10px">${r.warn.map(esc).join('<br>')}</div>`:''}
+<div class="scroll"><table><tr><th>Approach</th><th>Lane group</th><th class="n">Lanes</th><th class="n">Flow v</th><th class="n">Sat. flow s</th><th class="n">g/C</th><th class="n">Capacity</th><th class="n">v/c</th><th class="n">Delay</th><th>LOS</th><th class="n">95th queue</th><th>Note</th></tr>
+${r.groups.map(g=>`<tr><td><b>${g.dir}</b></td><td>${typ[g.type]} <span class="status">(${g.movs})</span></td><td class="n">${g.lanes}</td><td class="n">${g.v}</td><td class="n">${g.s}</td><td class="n">${g.gC.toFixed(2)}</td><td class="n">${g.cap}</td><td class="n" style="color:${g.X>1?'var(--bad)':g.X>0.9?'var(--warn)':'inherit'}"><b>${g.X.toFixed(2)}</b></td><td class="n">${f1(g.delay)}</td><td><b style="color:${col(g.los)}">${g.los}</b></td><td class="n">${g.Q95ft} ft</td><td class="status">${esc(g.note)}</td></tr>`).join('')}
+</table></div>
+<div class="row" style="margin-top:10px">${Object.entries(r.apps).map(([d,a])=>`<span class="pill">${d}: ${f1(a.delay)} s, LOS ${a.los}</span>`).join('')}</div>
+<p class="status">Delay = uniform delay × progression factor + incremental delay (s/veh). Critical phases: ${r.crit.map(p=>'φ'+p).join(', ')||'—'}. The 95th-percentile queue is per lane, at 25 ft per vehicle (approximate). This is a screening tool: check results against HCS or Synchro before using them in a stamped study.</p></div>`}
+
 // ---------- Report ----------
 function REPORT(){const s=site(),d=data;const pk=d&&d.veh.length?TA.peaks(TA.bins(d.veh)):[];const tot=d&&d.veh.length?TA.totals(d.veh):null;const r=d&&d.sig.length?TA.signal(d.sig):null;
  return`<div class="row noprint" style="justify-content:space-between"><h2>Report</h2><button class="b" onclick="print()">Print / save PDF</button></div>
@@ -334,6 +398,7 @@ ${tot?`<h3 style="margin-top:14px">Counts</h3><p>${f0(tot.n)} vehicles counted $
 ${pk.slice(0,3).filter(p=>p.ph).map(p=>`<h3 style="margin-top:12px">${p.label} turning movements (${fmtT(p.ph.start)}–${fmtT(p.ph.end)})</h3>${tmcTable(p.ph)}`).join('')}`:''}
 ${r?`<h3 style="margin-top:14px">Signal timing (all data)</h3><p>Cycle length ${r.cycle?f1(r.cycle.med)+' s median ('+f0(r.cycle.min)+'–'+f0(r.cycle.max)+' s)':'not determined'}; phase order ${r.seq[0]?r.seq[0][0].split('-').map(p=>'φ'+p).join(' → '):'—'}.</p>
 <table><tr><th>Phase</th><th class="n">Green avg</th><th class="n">Green range</th><th class="n">Yellow</th><th class="n">Red clear</th><th class="n">Split</th><th>Operation</th></tr>${r.rows.map(x=>`<tr><td>φ${x.p}</td><td class="n">${x.g?f1(x.g.mean):'—'}</td><td class="n">${x.g?f0(x.g.min)+'–'+f0(x.g.max):'—'}</td><td class="n">${x.y?f1(x.y.mean):'—'}</td><td class="n">${x.ar?f1(x.ar.mean):'—'}</td><td class="n">${x.split?f1(x.split):'—'}</td><td>${x.mode}</td></tr>`).join('')}</table>`:''}
+${s.hcm?(()=>{try{const hr=HCM.analyze(s.hcm);return`<h3 style="margin-top:14px">Capacity analysis (HCM method) — ${esc(s.hcm.source||'')}</h3>`+hcmResultsHtml(hr,s.hcm).replace(/^<div class="card">/,'<div>')}catch(e){return''}})():''}
 ${!tot&&!r?'<p class="status">Import recorder data on the Counts tab to fill in the results.</p>':''}
 <p class="status" style="margin-top:16px">Counts and signal states were collected with an automated video recorder and classified by software. Spot-check against manual counts before using them in a stamped study.</p></div>`}
 
