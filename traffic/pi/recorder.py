@@ -250,6 +250,11 @@ def main():
     if args.source and os.path.isfile(str(args.source)):
         cam.t0 = os.path.getmtime(args.source) - cam.cap.get(cv2.CAP_PROP_FRAME_COUNT) / cam.fps
         start = stop = None
+    elif stop and not args.now and time.time() >= stop:
+        print('This setup file\'s schedule has already ended. Upload a new setup file, or use --now.')
+        while RUNNING:  # stay idle so the service doesn't keep restarting
+            time.sleep(30)
+        return
     elif start and not args.now and time.time() < start:
         print('Waiting for the scheduled start at %s ...' % sched['start'])
         while RUNNING and time.time() < start:
@@ -273,7 +278,9 @@ def main():
     _signal.signal(_signal.SIGINT, stop_handler)
 
     print('Recording unit %s. Ctrl+C to stop.' % unit)
-    frames, t_stat, t_fps = 0, time.time(), time.time()
+    base = os.path.dirname(os.path.abspath(args.config))
+    started = now_iso()
+    frames, t_stat, t_fps, t_prev = 0, 0, time.time(), 0
     while RUNNING:
         frame, t = cam.read()
         if frame is None:
@@ -299,21 +306,32 @@ def main():
             cv2.imshow('Decker recorder', view)
             if cv2.waitKey(1) & 0xFF == ord('q'):
                 break
-        if time.time() - t_stat > 60:  # heartbeat for remote checks
-            fps = frames / (time.time() - t_fps)
-            status = {'unit': unit, 'time': now_iso(), 'fps': round(fps, 1), 'vehicles': log.counts['veh'], 'signal_changes': log.counts['sig'], 'phases': lamps.state}
+        if time.time() - t_prev > 30:  # small picture for aiming / checking on the status page
+            small = res.plot() if hasattr(res, 'plot') else frame.copy()
+            for k, (a, b) in counter.lines.items():
+                cv2.line(small, (int(a[0] * W), int(a[1] * H)), (int(b[0] * W), int(b[1] * H)), (0, 230, 118) if k.startswith('in') else (0, 145, 255), 2)
+            small = cv2.resize(small, (W * 640 // W, H * 640 // W))
+            cv2.imwrite(os.path.join(base, 'preview.tmp.jpg'), small, [cv2.IMWRITE_JPEG_QUALITY, 70])
+            os.replace(os.path.join(base, 'preview.tmp.jpg'), os.path.join(base, 'preview.jpg'))
+            t_prev = time.time()
+        if time.time() - t_stat > 15:  # heartbeat for the on-site status page
+            fps = frames / max(1e-6, time.time() - t_fps)
+            status = {'unit': unit, 'name': cfg['unit'].get('name', unit), 'started': started, 'time': now_iso(), 'fps': round(fps, 1),
+                      'vehicles': log.counts['veh'], 'signal_changes': log.counts['sig'], 'pedestrians': log.counts['ped'], 'phases': lamps.state}
             try:
                 status['cpu_temp_c'] = int(open('/sys/class/thermal/thermal_zone0/temp').read()) / 1000
             except OSError:
                 pass
-            with open('status.json', 'w') as f:
+            with open(os.path.join(base, 'status.json'), 'w') as f:
                 json.dump(status, f)
-            print(status)
             t_stat = time.time()
     counter.update([], (t or time.time()) + 999, log)  # flush vehicles still in view
     log.close()
     cam.close()
     print('Stopped. %d vehicles, %d signal changes logged.' % (log.counts['veh'], log.counts['sig']))
+    if stop and time.time() >= stop:
+        while RUNNING:  # schedule finished: idle until the service is stopped or a new setup file arrives
+            time.sleep(30)
 
 
 if __name__ == '__main__':

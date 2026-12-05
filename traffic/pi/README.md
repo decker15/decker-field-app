@@ -22,11 +22,24 @@ Mounting on a signal or utility pole needs the owner's permission (NYSDOT highwa
 
 ```bash
 sudo apt update && sudo apt install -y python3-picamera2 python3-venv
-mkdir -p ~/decker && cd ~/decker        # copy recorder.py, v2x_logger.py and requirements.txt here
-python3 -m venv --system-site-packages venv
-venv/bin/pip install -r requirements.txt
-venv/bin/python -c "from ultralytics import YOLO; YOLO('yolo11n.pt')"   # downloads the detector once
+mkdir -p ~/decker && cd ~/decker
+for f in recorder.py unitweb.py v2x_logger.py requirements.txt install.sh decker-recorder.service decker-unitweb.service; do
+  wget -q https://decker15.github.io/decker-field-app/traffic/pi/$f; done
+bash install.sh GEN-NE 'wifi-password' 'page-password'   # use the unit ID shown in the app
 ```
+
+## On-site status page (no cell plan needed)
+`install.sh` gives each unit its own Wi-Fi network, named after its ID (for example `DECKER-GEN-NE`), plus a status page.
+At the pole, join that network with your phone and open **http://10.42.0.1:8080** (user `decker`, the page password you set). From there you can:
+- see whether it's recording, vehicles counted, signal changes, frame rate, temperature, free storage, battery voltage and the clock
+- see the latest camera picture (updated every 30 s) to check the aim, or take the calibration snapshot
+- **set the unit's clock from your phone** (do this at every install so units on the same site agree)
+- upload the setup file from the app, start, stop or restart recording, and download all count files as a zip
+
+At home, on your own Wi-Fi, the same page is at `http://<hostname>.local:8080`.
+
+With an INA226 battery sensor wired in (optional, about $10), the unit stops recording and shuts down cleanly when the
+battery has been under 12.0 V for 2 minutes. It boots again when power returns. A hardware watchdog reboots it if it freezes.
 
 ## Each job
 

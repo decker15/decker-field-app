@@ -46,7 +46,15 @@
         out.ped.push({ t, u: f[1], x: (f[3] || '').toUpperCase() });
       } else out.bad++;
     });
-    out.veh.sort((a, b) => a.t - b.t); out.sig.sort((a, b) => a.t - b.t); out.ped.sort((a, b) => a.t - b.t);
+    out.veh.sort((a, b) => a.t - b.t); out.ped.sort((a, b) => a.t - b.t);
+    // Several units can see the same signal head: keep one unit's record per phase (the one with the most changes).
+    const per = {};
+    out.sig.forEach(e => { const k = e.p + '|' + e.u; per[k] = (per[k] || 0) + 1; });
+    const pick = {};
+    Object.entries(per).forEach(([k, n]) => { const [p, u] = k.split('|'); if (!pick[p] || n > per[p + '|' + pick[p]]) pick[p] = u; });
+    out.dupSig = Object.keys(per).length > Object.keys(pick).length;
+    out.sig = out.sig.filter(e => pick[e.p] === e.u).sort((a, b) => a.t - b.t);
+    out.units = [...new Set(out.veh.map(v => v.u).concat(out.sig.map(e => e.u)))];
     return out;
   }
 

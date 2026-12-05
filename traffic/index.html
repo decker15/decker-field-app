@@ -107,9 +107,9 @@ async function render(){if(map){map.remove();map=null}
  bind()}
 
 // generic two-way binding: data-k="path.to.field" on inputs inside the view
-function bind(){$$('#view [data-k]').forEach(el=>{el.addEventListener(el.type==='checkbox'||el.tagName==='SELECT'?'change':'input',()=>{
+function bind(){$$('#view [data-k]').forEach(el=>{el.addEventListener(el.type==='checkbox'||el.tagName==='SELECT'||el.dataset.change!=null?'change':'input',()=>{
  const s=site();if(!s)return;const path=el.dataset.k.split('.');let o=s;for(let i=0;i<path.length-1;i++)o=o[path[i]];
- let v=el.type==='checkbox'?el.checked:el.value;if(el.dataset.num!=null)v=v===''?'':+v;o[path[path.length-1]]=v;save();
+ let v=el.type==='checkbox'?el.checked:el.value;if(el.dataset.num!=null)v=v===''?'':+v;o[path[path.length-1]]=v;if(path[0]==='units'&&/^(street|pos)$/.test(path[2]))nameUnits(s);save();
  if(el.dataset.k==='name')pickSites();if(el.dataset.re!=null)render();else if(tab==='hcm')hcmResults()})})}
 
 // ---------- Sites ----------
@@ -127,7 +127,7 @@ async function delSite(id){const s=sites.find(x=>x.id===id);if(!confirmDel(s))re
 function confirmDel(s){return window.confirm(`Delete "${s.name}" and its count data from this device? This cannot be undone.`)}
 async function demoSite(){const s=newSite();s.name='Sample — Main St & Oak St';s.addr='Sample data (not a real count)';s.lat=43.0712;s.lon=-75.286;
  s.approaches=[{dir:'NB',leg:'S',name:'Main St',lanes:2,L:1,T:1,R:0,phaseT:2,phaseL:5},{dir:'SB',leg:'N',name:'Main St',lanes:2,L:1,T:1,R:0,phaseT:6,phaseL:1},{dir:'EB',leg:'W',name:'Oak St',lanes:1,L:0,T:1,R:0,phaseT:4,phaseL:7},{dir:'WB',leg:'E',name:'Oak St',lanes:1,L:0,T:1,R:0,phaseT:8,phaseL:3}];
- s.units=[{id:'U1',name:'U1 — NE corner pole',lat:43.0713,lon:-75.2859,heading:225,mountFt:20,covers:['NB','SB','EB','WB'],start:'',end:'',v2x:false,lines:{},rois:[]}];
+ s.units=[{key:'demo1',id:'MAI-NE',name:'Main St NE',street:'Main St',pos:'NE',lat:43.0713,lon:-75.2859,heading:225,mountFt:20,covers:['NB','SB','EB','WB'],start:'',end:'',v2x:false,lines:{},rois:[]}];
  sites.push(s);curId=s.id;save();await idb.set('csv-'+s.id,TA.demo('2026-12-03'));data=null;tab='data';render()}
 function exportAll(){download('decker-traffic-sites.json',JSON.stringify({v:1,sites},null,1),'application/json')}
 async function importAll(f){if(!f)return;try{const j=JSON.parse(await f.text());const arr=j.sites||[];arr.forEach(s=>{const i=sites.findIndex(x=>x.id===s.id);if(i>=0)sites[i]=s;else sites.push(s)});save();render();alert(`Restored ${arr.length} site(s). Count data is not in the backup; re-import the CSV files.`)}catch(e){alert('That file is not a Decker Traffic backup.')}}
@@ -177,7 +177,7 @@ function drawSite(){const s=site();if(!map)return;layers.g.clearLayers();
  s.signals.forEach((g,i)=>{const m=L.marker([g.lat,g.lon],{draggable:true,icon:L.divIcon({className:'',html:`<div style="background:#111;color:#fff;border-radius:4px;padding:1px 4px;font-size:11px;border:2px solid #2ecc71">🚦${g.phase?'φ'+g.phase:''}</div>`,iconAnchor:[14,10]})}).addTo(layers.g);
   m.bindTooltip(g.label||('S'+(i+1)));m.on('dragend',()=>{const p=m.getLatLng();g.lat=p.lat;g.lon=p.lng;save()})});
  s.units.forEach(u=>{if(u.lat==null)return;const m=L.marker([u.lat,u.lon],{draggable:true,icon:L.divIcon({className:'',html:`<div style="background:#1F3A5F;color:#fff;border-radius:50%;width:30px;height:30px;display:grid;place-items:center;font-size:11px;border:2px solid #fff;box-shadow:0 1px 4px #0006">📷</div>`,iconAnchor:[15,15]})}).addTo(layers.g);
-  m.bindTooltip(u.name);m.on('dragend',()=>{const p=m.getLatLng();u.lat=+p.lat.toFixed(7);u.lon=+p.lng.toFixed(7);save()});
+  m.bindTooltip(`${u.name} (${u.id})`);m.on('dragend',()=>{const p=m.getLatLng();u.lat=+p.lat.toFixed(7);u.lon=+p.lng.toFixed(7);if(u.auto!==false){autoUnit(u,s);nameUnits(s);const cc=s.center||[s.lat,s.lon];u.heading=Math.round(brg([u.lat,u.lon],cc))}save();drawSite();msg(`Moved ${esc(u.name)} (ID ${u.id}).`)});
   if(u.heading!=null&&u.heading!==''){const d=40/111320,h=(+u.heading)*Math.PI/180;L.polyline([[u.lat,u.lon],[u.lat+d*Math.cos(h),u.lon+d*Math.sin(h)/Math.cos(u.lat*Math.PI/180)]],{color:'#1F3A5F',weight:2,dashArray:'4 4'}).addTo(layers.g)}})}
 async function findAddr(){const q=$('#addr').value.trim();if(!q)return;const s=site();s.addr=q;save();msg('Searching…');
  try{let hit=null;try{const r=await fetch(`${GEOCODE}?SingleLine=${encodeURIComponent(/\bNY\b|New York/i.test(q)?q:q+', NY')}&outSR=4326&maxLocations=1&f=json`);const g=await r.json();const c=(g.candidates||[])[0];if(c&&c.score>=80)hit=[c.location.y,c.location.x]}catch(e){}
@@ -196,20 +196,42 @@ async function readOSM(){const s=site();if(s.lat==null)return;
   s.signals=s.signals.filter(g=>!g.osm).concat(o.signals.map((g,i)=>({id:uid(),osm:true,lat:g.lat,lon:g.lon,label:'Mapped signal '+(i+1),phase:''})));
   save();render();setTimeout(()=>msg(`Found ${o.approaches.length} approaches${o.signalized?' and a mapped traffic signal':' (no signal mapped here — add heads if it is signalized)'}. ${o.approaches.some(a=>!a.turnTags)?'Some approaches have no turn-lane data; check them on the aerial.':''}`),50)}
  catch(e){msg('OpenStreetMap is not reachable right now ('+esc(e.message)+'). Try again in a minute, or enter the approaches by hand.')}}
-function addUnitHere(){const s=site(),c=map.getCenter(),n=s.units.length+1;s.units.push({id:'U'+n,name:'U'+n,lat:+c.lat.toFixed(7),lon:+c.lng.toFixed(7),heading:'',mountFt:20,covers:s.approaches.map(a=>a.dir),start:'',end:'',v2x:false,lines:{},rois:[]});save();drawSite();msg(`Added unit U${n}. Drag it to its pole, then set it up on the Recorder units tab.`)}
+function addUnitHere(){const s=site(),c=map.getCenter(),n=s.units.length+1;const u={key:uid(),id:'U'+n,name:'U'+n,street:'',pos:'',lat:+c.lat.toFixed(7),lon:+c.lng.toFixed(7),heading:'',mountFt:20,covers:s.approaches.map(a=>a.dir).filter(d=>!s.units.some(x=>(x.covers||[]).includes(d))),start:'',end:'',v2x:false,lines:{},rois:[]};
+ autoUnit(u,s);s.units.push(u);nameUnits(s);if(u.lat!=null&&(s.center||s.lat!=null)){const cc=s.center||[s.lat,s.lon];u.heading=Math.round((brg([u.lat,u.lon],cc)))}save();drawSite();msg(`Added ${esc(u.name)} (ID ${u.id}). Drag it to its pole; its name follows its corner. Set it up on the Recorder units tab.`)}
 function addSigHere(){const s=site(),c=map.getCenter();s.signals.push({id:uid(),lat:c.lat,lon:c.lng,label:'Head '+(s.signals.length+1),phase:''});save();render()}
 async function cacheImagery(){const s=site();if(!map)return;const c=s.center||[s.lat,s.lon];msg('Saving imagery around the site for offline use…');
  const urls=[];[17,18,19,20].forEach(z=>{const n=2**z,lt=c[0]*Math.PI/180,x=(c[1]+180)/360*n,y=(1-Math.log(Math.tan(lt)+1/Math.cos(lt))/Math.PI)/2*n,rr=z-16;
   for(let i=Math.floor(x)-rr;i<=Math.floor(x)+rr;i++)for(let j=Math.floor(y)-rr;j<=Math.floor(y)+rr;j++){const sz=2*Math.PI*R/n,x0=-Math.PI*R+i*sz,y1=Math.PI*R-j*sz;urls.push(`${ORTHO}?bbox=${[x0,y1-sz,x0+sz,y1].map(v=>v.toFixed(2)).join(',')}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&transparent=false&f=image`)}});
  let ok=0;await Promise.all(urls.map(u=>fetch(u,{mode:'no-cors'}).then(()=>ok++).catch(()=>{})));msg(`Saved ${ok} of ${urls.length} aerial tiles. They stay available offline in this browser.`)}
 
+
+// ---------- unit naming: street + position (e.g. "Genesee St NE", ID GEN-NE) ----------
+const POS8=['N','NE','E','SE','S','SW','W','NW'];
+const POSNAME={N:'north side',NE:'NE corner',E:'east side',SE:'SE corner',S:'south side',SW:'SW corner',W:'west side',NW:'NW corner'};
+function brg(a,b){const k=Math.cos(a[0]*Math.PI/180);return(Math.atan2((b[1]-a[1])*k,b[0]-a[0])*180/Math.PI+360)%360}
+function streetAbbr(st){const skip=/^(st|street|ave|avenue|rd|road|route|rte|rt|ny|us|sr|state|hwy|highway|blvd|dr|drive|ln|lane|pkwy|parkway|n|s|e|w|north|south|east|west|the|of)$/i;
+ const w=String(st||'').replace(/[^A-Za-z0-9 ]/g,' ').split(/\s+/).filter(Boolean);const word=w.find(x=>/[A-Za-z]/.test(x)&&!skip.test(x));
+ if(word)return word.slice(0,3).toUpperCase();const n=w.find(x=>/^\d+[A-Za-z]?$/.test(x));return n?'RT'+n.toUpperCase():'UNIT'}
+function autoUnit(u,s){const c=s.center||(s.lat!=null?[s.lat,s.lon]:null);if(!c||u.lat==null)return;const b=brg(c,[u.lat,u.lon]);u.pos=POS8[Math.round(b/45)%8];
+ let best=null;s.approaches.forEach(a=>{const lb=a.bearing!=null?a.bearing:TA.LEGS.indexOf(a.leg||TA.legOf(a.dir))*90;const d=Math.abs(((b-lb+540)%360)-180);if(a.name&&(!best||d<best.d))best={d,name:a.name}});
+ if(best)u.street=best.name}
+function nameUnits(s){const used={};s.units.forEach(u=>{if(!u.street&&!u.pos)return;const pos=u.pos||'';u.name=[u.street||'Unit',pos].filter(Boolean).join(' ');
+  let id=streetAbbr(u.street)+(pos?'-'+pos:'');if(used[id]){let n=2;while(used[id+n])n++;id=id+n}used[id]=1;u.id=id})}
+function coverage(s){const by={};s.units.forEach(u=>(u.covers||[]).forEach(d=>(by[d]=by[d]||[]).push(u.name||u.id)));
+ return{dup:Object.entries(by).filter(([,v])=>v.length>1),missing:s.approaches.map(a=>a.dir).filter(d=>!by[d])}}
+
 // ---------- Recorder units ----------
 function UNITS(){const s=site();return`<h2>Recorder units</h2>
 <div class="card"><p class="status" style="margin-top:0">Each unit is a Raspberry Pi with a camera on a pole. Place units on the Setup map, set them up here, then download each unit's <b>setup file</b> and copy it to the Pi as <code>config.json</code>.</p>
-${s.units.length?'':'<p><b>No units yet.</b> Add one from the Setup & map tab.</p>'}</div>
+${s.units.length?'':'<p><b>No units yet.</b> Add one from the Setup & map tab.</p>'}
+${(()=>{const c=coverage(s);return(c.dup.length?`<p class="status" style="color:var(--warn)"><b>Counted twice:</b> ${c.dup.map(([d,v])=>`${d} by ${v.map(esc).join(' and ')}`).join('; ')}. Untick it on all but one unit.</p>`:'')+(s.units.length&&c.missing.length?`<p class="status"><b>Not counted by any unit:</b> ${c.missing.join(', ')}.</p>`:'')})()}
+<datalist id="streets">${[...new Set(s.approaches.map(a=>a.name).filter(Boolean))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div>
 ${s.units.map((u,i)=>`<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(u.name)}</h3><div class="row"><button class="b sm" onclick="dlConfig(${i})">Download setup file</button><button class="b sm del" onclick="site().units.splice(${i},1);save();render()">Delete</button></div></div>
 <div class="grid2" style="margin-top:10px"><div>
-<div class="row"><label style="width:120px">Name</label><input data-k="units.${i}.name" value="${esc(u.name)}" style="flex:1"></div>
+<div class="row"><label style="width:120px">Street</label><input data-k="units.${i}.street" data-change data-re list="streets" value="${esc(u.street||'')}" placeholder="street it's on" style="flex:1"></div>
+<div class="row" style="margin-top:6px"><label style="width:120px">Position</label><select data-k="units.${i}.pos" data-re><option value="">—</option>${POS8.map(p=>`<option value="${p}" ${u.pos===p?'selected':''}>${p} — ${POSNAME[p]}</option>`).join('')}</select>
+<button class="b alt sm" onclick="const s=site(),u=s.units[${i}];autoUnit(u,s);nameUnits(s);save();render()" title="Street and position from where the unit sits on the map">From map</button></div>
+<p class="status" style="margin:6px 0 0">ID <b>${esc(u.id)}</b> · Wi-Fi <b>DECKER-${esc(u.id)}</b> · files <b>${esc(u.id)}_date.csv</b>. Install with <code>bash install.sh ${esc(u.id)} '&lt;wifi password&gt;'</code></p>
 <div class="row" style="margin-top:6px"><label style="width:120px">Camera faces</label><input data-k="units.${i}.heading" data-num type="number" min="0" max="359" value="${u.heading??''}" style="width:90px"> <span class="status">degrees (0 = north)</span></div>
 <div class="row" style="margin-top:6px"><label style="width:120px">Mount height</label><input data-k="units.${i}.mountFt" data-num type="number" value="${u.mountFt??''}" style="width:90px"> <span class="status">ft</span></div>
 <div class="row" style="margin-top:6px"><label style="width:120px">Start</label><input type="datetime-local" data-k="units.${i}.start" value="${esc(u.start)}"></div>
@@ -237,16 +259,16 @@ function calTools(u){const s=site(),t=[];u.covers.forEach(d=>t.push(['in:'+d,`En
  return t}
 function calSummary(u){const n=Object.keys(u.lines||{}).length,b=(u.rois||[]).length;return`${n} line${n===1?'':'s'}, ${b} lamp box${b===1?'':'es'} drawn.${n?' '+Object.keys(u.lines).join(', '):''}`}
 const snaps={};
-async function afterUnits(){const s=site();for(let i=0;i<s.units.length;i++){const u=s.units[i];snaps[u.id]=snaps[u.id]||await idb.get('snap-'+s.id+'-'+u.id).catch(()=>null);setupCal(i)}}
+async function afterUnits(){const s=site();for(let i=0;i<s.units.length;i++){const u=s.units[i];snaps[u.key||u.id]=snaps[u.key||u.id]||await idb.get('snap-'+s.id+'-'+(u.key||u.id)).catch(()=>null);setupCal(i)}}
 async function loadSnap(i,f){if(!f)return;const s=site(),u=s.units[i];const url=await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result);r.readAsDataURL(f)});
- snaps[u.id]=url;await idb.set('snap-'+s.id+'-'+u.id,url);setupCal(i)}
+ snaps[u.key||u.id]=url;await idb.set('snap-'+s.id+'-'+(u.key||u.id),url);setupCal(i)}
 function setupCal(i){const s=site(),u=s.units[i],cv=$('#cal'+i);if(!cv)return;const ctx=cv.getContext('2d');let img=null,pending=null;
  const draw=()=>{if(img){cv.width=img.naturalWidth;cv.height=img.naturalHeight;ctx.drawImage(img,0,0)}else{ctx.fillStyle='#222';ctx.fillRect(0,0,cv.width,cv.height);ctx.fillStyle='#aaa';ctx.font='16px system-ui';ctx.fillText('Load a camera snapshot to draw count lines and lamp boxes',20,cv.height/2)}
   const W=cv.width,H=cv.height,lw=Math.max(2,W/320);ctx.lineWidth=lw;ctx.font=`${Math.max(12,W/50)}px system-ui`;
   Object.entries(u.lines||{}).forEach(([k,l])=>{ctx.strokeStyle=k.startsWith('in')?'#00e676':'#ff9100';ctx.beginPath();ctx.moveTo(l[0][0]*W,l[0][1]*H);ctx.lineTo(l[1][0]*W,l[1][1]*H);ctx.stroke();ctx.fillStyle=ctx.strokeStyle;ctx.fillText(k,l[0][0]*W+4,l[0][1]*H-4)});
   (u.rois||[]).forEach(r=>{ctx.strokeStyle=({R:'#ff1744',Y:'#ffd600',G:'#00e676'})[r.c];ctx.strokeRect(r.x*W,r.y*H,r.w*W,r.h*H);ctx.fillStyle=ctx.strokeStyle;ctx.fillText('φ'+r.p,r.x*W,r.y*H-3)});
   if(pending){ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(pending[0]*W,pending[1]*H,lw*2.5,0,7);ctx.fill()}};
- if(snaps[u.id]){img=new Image();img.onload=draw;img.src=snaps[u.id]}else draw();
+ if(snaps[u.key||u.id]){img=new Image();img.onload=draw;img.src=snaps[u.key||u.id]}else draw();
  cv.onpointerdown=e=>{if(!img)return;const r=cv.getBoundingClientRect(),p=[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height].map(v=>+v.toFixed(4));
   const tool=$('#tool'+i).value;if(!tool)return;if(!pending){pending=p;draw();return}
   const a=pending;pending=null;
@@ -282,7 +304,7 @@ function DATA(){const s=site();const d=data;let body='';
  else if(d&&d.sig.length)body='<div class="card"><p>This data has signal states but no vehicle counts. See the Signal timing tab.</p></div>';
  return`<h2>Counts — ${esc(s.name)}</h2>
 <div class="card noprint"><div class="row"><label class="b">Import recorder files (CSV)<input type="file" accept=".csv,text/csv,text/plain" multiple hidden onchange="importCsv(this.files)"></label><button class="b alt" onclick="clearData()">Clear data</button></div>
-<p class="status">Copy the files from each Pi's <code>data</code> folder (one per unit per day) and import them all; they are merged by time. ${d?`Loaded: ${f0(d.veh.length)} vehicles, ${f0(d.sig.length)} signal changes.`:'Nothing loaded yet.'}</p></div>${body}`}
+<p class="status">Copy the files from each Pi's <code>data</code> folder (one per unit per day) and import them all; they are merged by time. ${d?`Loaded: ${f0(d.veh.length)} vehicles, ${f0(d.sig.length)} signal changes from ${d.units.length} unit${d.units.length===1?'':'s'} (${d.units.map(esc).join(', ')}).${d.dupSig?' More than one unit recorded the same signal phase; one record per phase is used.':''}`:'Nothing loaded yet.'}</p></div>${body}`}
 function tmcTable(ph){const s=site(),dirs=TA.DIRS.filter(d=>Object.keys(ph.mov).some(k=>k.startsWith(d)));const M=['L','T','R','U','?'];const used=M.filter(m=>dirs.some(d=>ph.mov[d+'-'+m]));
  const name=d=>{const a=s.approaches.find(x=>x.dir===d);return a&&a.name?` <span class="status">${esc(a.name)}</span>`:''};
  return`<div class="scroll"><table><tr><th>Approach</th>${used.map(m=>`<th class="n">${({L:'Left',T:'Thru',R:'Right',U:'U-turn','?':'Unknown'})[m]}</th>`).join('')}<th class="n">Total</th></tr>

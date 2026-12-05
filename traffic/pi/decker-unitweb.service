@@ -1,0 +1,13 @@
+[Unit]
+Description=Decker unit status page (on-site Wi-Fi)
+After=network.target
+
+[Service]
+WorkingDirectory=/home/pi/decker
+ExecStart=/home/pi/decker/venv/bin/python /home/pi/decker/unitweb.py
+Restart=always
+RestartSec=5
+User=root
+
+[Install]
+WantedBy=multi-user.target
