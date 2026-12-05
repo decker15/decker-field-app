@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Decker Traffic Recorder</title>
+<meta name="theme-color" content="#1F3A5F">
+<link rel="icon" href="../icon-192.png">
+<link rel="apple-touch-icon" href="../icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--navy:#1F3A5F;--tan:#F3EFE6;--ink:#1d2330;--mute:#5b6472;--line:#d9d3c5;--ok:#2f7d4f;--warn:#b7791f;--bad:#c0392b;--card:#fff}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--tan);color:var(--ink)}
+header{background:var(--navy);color:#fff;padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;position:sticky;top:0;z-index:1000}
+header h1{font-size:17px;margin:0;flex:1;min-width:180px;letter-spacing:.2px}
+header select{max-width:220px}
+nav{display:flex;gap:2px;overflow-x:auto;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:48px;z-index:999}
+nav button{border:0;background:none;padding:11px 14px;font:inherit;color:var(--mute);border-bottom:3px solid transparent;white-space:nowrap;cursor:pointer}
+nav button.on{color:var(--navy);border-color:var(--navy);font-weight:600}
+main{max-width:1100px;margin:0 auto;padding:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:0 0 14px}
+h2{margin:4px 0 12px;font-size:20px;color:var(--navy)}h3{margin:0 0 8px;font-size:16px;color:var(--navy)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select,textarea{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);min-width:0}
+input[type=checkbox]{width:18px;height:18px}
+.b{display:inline-block;font:inherit;padding:8px 13px;border-radius:7px;border:1px solid var(--navy);background:var(--navy);color:#fff;cursor:pointer}
+.b.alt{background:#fff;color:var(--navy)}.b.sm{padding:4px 9px;font-size:13px}.b.del{border-color:var(--bad);background:#fff;color:var(--bad)}
+.b:disabled{opacity:.5;cursor:default}
+td label{white-space:nowrap}
+.status{color:var(--mute);font-size:13px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid #eee;padding:6px 7px;text-align:left;vertical-align:middle}
+th{background:#f7f4ee;color:var(--navy);font-weight:600;white-space:nowrap}
+td input,td select{width:100%;padding:5px 6px}
+td.n,th.n{text-align:right}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px}
+.kpi div{background:#f7f4ee;border-radius:8px;padding:10px}.kpi b{display:block;font-size:20px;color:var(--navy)}.kpi span{font-size:12px;color:var(--mute)}
+#map{height:58vh;min-height:320px;border-radius:8px;border:1px solid var(--line)}
+.pill{display:inline-block;padding:1px 8px;border-radius:20px;font-size:12px;background:#eef2f7;color:var(--navy);margin:1px}
+.warn{background:#fff8e6;border-color:#f0d9a8}
+canvas{max-width:100%}
+.leg-lbl{background:var(--navy);color:#fff;border-radius:5px;padding:2px 6px;font-size:12px;white-space:nowrap;box-shadow:0 1px 3px #0004}
+#cal{border:1px solid var(--line);border-radius:6px;touch-action:none;cursor:crosshair;background:#222}
+.foot{color:var(--mute);font-size:12px;text-align:center;padding:20px}
+@media print{header,nav,.noprint{display:none!important}body{background:#fff}.card{border:0;padding:0}main{max-width:none}}
+</style>
+</head>
+<body>
+<header><h1>Decker Traffic Recorder</h1><select id="sitePick" aria-label="Study site"></select></header>
+<nav id="tabs"></nav>
+<main id="view"></main>
+<div class="foot">Decker Engineering · traffic counts, peak hours and signal timing · data stays on this device unless you export it</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="analysis.js"></script>
+<script>
+'use strict';
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,9);
+const fmtT=t=>t==null?'—':new Date(t).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+const fmtD=t=>t==null?'—':new Date(t).toLocaleDateString([], {month:'short',day:'numeric',year:'numeric'});
+const f1=x=>x==null?'—':(+x).toFixed(1),f0=x=>x==null?'—':Math.round(x).toLocaleString();
+const ORTHO='https://orthos.its.ny.gov/arcgis/rest/services/wms/Latest/MapServer/export';
+const GEOCODE='https://gisservices.its.ny.gov/arcgis/rest/services/Locators/Street_and_Address_Composite/GeocodeServer/findAddressCandidates';
+const OVERPASS='https://overpass-api.de/api/interpreter';
+const R=6378137;
+
+// ---------- storage ----------
+const KEY='dtr.sites.v1';
+let sites=[];try{sites=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){sites=[]}
+let curId=localStorage.getItem('dtr.cur')||'';
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(sites));localStorage.setItem('dtr.cur',curId)}catch(e){alert('Could not save on this device: '+e.message)}};
+const site=()=>sites.find(s=>s.id===curId);
+function newSite(){return{id:uid(),name:'New study site',addr:'',lat:null,lon:null,center:null,approaches:[],signals:[],units:[],notes:'',created:Date.now()}}
+// IndexedDB for count data and camera snapshots (too big for localStorage)
+const idb=(()=>{let dbp;const open=()=>dbp||(dbp=new Promise((ok,no)=>{const r=indexedDB.open('dtr',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}));
+ const tx=(m,f)=>open().then(db=>new Promise((ok,no)=>{const t=db.transaction('kv',m),s=t.objectStore('kv'),q=f(s);t.oncomplete=()=>ok(q&&q.result);t.onerror=()=>no(t.error)}));
+ return{get:k=>tx('readonly',s=>s.get(k)),set:(k,v)=>tx('readwrite',s=>s.put(v,k)),del:k=>tx('readwrite',s=>s.delete(k))}})();
+
+// ---------- state ----------
+const TABS=[['sites','Sites'],['setup','Setup & map'],['units','Recorder units'],['data','Counts'],['signal','Signal timing'],['report','Report']];
+let tab=localStorage.getItem('dtr.tab')||'sites';
+let data=null,dataFor=null; // parsed events for current site
+let win='all'; // signal analysis window
+let map=null,layers={},lastView=null;
+
+async function loadData(){const s=site();if(!s){data=null;dataFor=null;return}
+ if(dataFor===s.id&&data)return;const csv=await idb.get('csv-'+s.id).catch(()=>null);data=csv?TA.parseCSV(csv):null;dataFor=s.id}
+
+function pickSites(){const sel=$('#sitePick');sel.innerHTML=sites.length?sites.map(s=>`<option value="${s.id}" ${s.id===curId?'selected':''}>${esc(s.name)}</option>`).join(''):'<option>No sites yet</option>';sel.disabled=!sites.length}
+$('#sitePick').onchange=e=>{curId=e.target.value;save();data=null;render()};
+
+function navs(){$('#tabs').innerHTML=TABS.map(([k,l])=>`<button data-tab="${k}" class="${k===tab?'on':''}">${l}</button>`).join('');
+ $$('#tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;localStorage.setItem('dtr.tab',tab);render()})}
+
+async function render(){if(map){map.remove();map=null}
+ if(!site()&&sites.length){curId=sites[0].id}
+ if(tab!=='sites'&&!site())tab='sites';
+ pickSites();navs();await loadData();
+ const v=$('#view');v.innerHTML=({sites:SITES,setup:SETUP,units:UNITS,data:DATA,signal:SIGNAL,report:REPORT}[tab])();
+ ({setup:afterSetup,units:afterUnits,data:afterData,signal:afterSignal}[tab]||(()=>{}))();
+ bind()}
+
+// generic two-way binding: data-k="path.to.field" on inputs inside the view
+function bind(){$$('#view [data-k]').forEach(el=>{el.addEventListener(el.type==='checkbox'||el.tagName==='SELECT'?'change':'input',()=>{
+ const s=site();if(!s)return;const path=el.dataset.k.split('.');let o=s;for(let i=0;i<path.length-1;i++)o=o[path[i]];
+ let v=el.type==='checkbox'?el.checked:el.value;if(el.dataset.num!=null)v=v===''?'':+v;o[path[path.length-1]]=v;save();
+ if(el.dataset.k==='name')pickSites();if(el.dataset.re!=null)render()})})}
+
+// ---------- Sites ----------
+function SITES(){return`<h2>Study sites</h2>
+<div class="card"><div class="row"><button class="b" onclick="addSite()">+ New site</button><button class="b alt" onclick="exportAll()">Back up all sites (JSON)</button>
+<label class="b alt" style="display:inline-block">Restore backup<input type="file" accept=".json" hidden onchange="importAll(this.files[0])"></label></div>
+<p class="status">A site is one intersection or count location. Set it up at your desk: find it on the map, let the app read the lanes and signals, place your recorder units, then download each unit's setup file to its Raspberry Pi.</p></div>
+${sites.length?`<div class="card scroll"><table><tr><th>Site</th><th>Location</th><th>Approaches</th><th>Units</th><th>Created</th><th></th></tr>
+${sites.map(s=>`<tr><td><a href="#" onclick="openSite('${s.id}');return false"><b>${esc(s.name)}</b></a></td><td>${esc(s.addr||(s.lat?s.lat.toFixed(5)+', '+s.lon.toFixed(5):'—'))}</td><td>${s.approaches.map(a=>`<span class="pill">${a.dir}</span>`).join('')||'—'}</td><td>${s.units.length}</td><td>${fmtD(s.created)}</td>
+<td><button class="b sm del" onclick="delSite('${s.id}')">Delete</button></td></tr>`).join('')}</table></div>`:''}
+<div class="card"><h3>Try it with sample data</h3><p class="status" style="margin-top:0">Creates a sample 4-leg signalized intersection with one day of counts and signal states (6 am to 7 pm) so you can see the peak hour and phase timing results.</p><button class="b alt" onclick="demoSite()">Create sample site</button></div>`}
+function addSite(){const s=newSite();sites.push(s);curId=s.id;save();tab='setup';render()}
+function openSite(id){curId=id;save();tab='setup';render()}
+async function delSite(id){const s=sites.find(x=>x.id===id);if(!confirmDel(s))return;sites=sites.filter(x=>x.id!==id);await idb.del('csv-'+id).catch(()=>{});if(curId===id)curId=sites[0]?sites[0].id:'';save();render()}
+function confirmDel(s){return window.confirm(`Delete "${s.name}" and its count data from this device? This cannot be undone.`)}
+async function demoSite(){const s=newSite();s.name='Sample — Main St & Oak St';s.addr='Sample data (not a real count)';s.lat=43.0712;s.lon=-75.286;
+ s.approaches=[{dir:'NB',leg:'S',name:'Main St',lanes:2,L:1,T:1,R:0,phaseT:2,phaseL:5},{dir:'SB',leg:'N',name:'Main St',lanes:2,L:1,T:1,R:0,phaseT:6,phaseL:1},{dir:'EB',leg:'W',name:'Oak St',lanes:1,L:0,T:1,R:0,phaseT:4,phaseL:7},{dir:'WB',leg:'E',name:'Oak St',lanes:1,L:0,T:1,R:0,phaseT:8,phaseL:3}];
+ s.units=[{id:'U1',name:'U1 — NE corner pole',lat:43.0713,lon:-75.2859,heading:225,mountFt:20,covers:['NB','SB','EB','WB'],start:'',end:'',v2x:false,lines:{},rois:[]}];
+ sites.push(s);curId=s.id;save();await idb.set('csv-'+s.id,TA.demo('2026-12-03'));data=null;tab='data';render()}
+function exportAll(){download('decker-traffic-sites.json',JSON.stringify({v:1,sites},null,1),'application/json')}
+async function importAll(f){if(!f)return;try{const j=JSON.parse(await f.text());const arr=j.sites||[];arr.forEach(s=>{const i=sites.findIndex(x=>x.id===s.id);if(i>=0)sites[i]=s;else sites.push(s)});save();render();alert(`Restored ${arr.length} site(s). Count data is not in the backup; re-import the CSV files.`)}catch(e){alert('That file is not a Decker Traffic backup.')}}
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:type||'text/plain'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+
+// ---------- Setup & map ----------
+const svLink=(lat,lon,h)=>`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}${h!=null?'&heading='+Math.round(h):''}`;
+const gmLink=(lat,lon)=>`https://www.google.com/maps/@?api=1&map_action=map&center=${lat},${lon}&zoom=19&basemap=satellite`;
+function SETUP(){const s=site();const c=s.center||(s.lat!=null?[s.lat,s.lon]:null);return`<h2>Setup & map</h2>
+<div class="card"><div class="row"><input data-k="name" value="${esc(s.name)}" placeholder="Site name, e.g. Rt 12 & Oneida St" style="flex:1;min-width:220px"></div>
+<div class="row" style="margin-top:8px"><input id="addr" value="${esc(s.addr)}" placeholder="Address or intersection, e.g. Genesee St & Oneida St, Utica" style="flex:1;min-width:220px"><button class="b" onclick="findAddr()">Find</button><button class="b alt" onclick="myLoc()">My location</button></div>
+<p class="status" id="msg">Find the site, then drag the pin onto the middle of the intersection (or tap the map) and press <b>Read lanes &amp; signals</b>.</p>
+<div id="map"></div>
+<div class="row noprint" style="margin-top:8px"><button class="b" onclick="readOSM()" ${s.lat==null?'disabled':''}>Read lanes &amp; signals</button><button class="b alt" onclick="addUnitHere()" ${s.lat==null?'disabled':''}>+ Recorder unit at map center</button><button class="b alt" onclick="addSigHere()" ${s.lat==null?'disabled':''}>+ Signal head at map center</button><button class="b alt" onclick="cacheImagery()" ${s.lat==null?'disabled':''}>Save imagery for offline</button></div>
+${c?`<div class="row" style="margin-top:8px"><a class="b alt" style="text-decoration:none" target="_blank" rel="noopener" href="${svLink(c[0],c[1])}">Google Street View</a><a class="b alt" style="text-decoration:none" target="_blank" rel="noopener" href="${gmLink(c[0],c[1])}">Google satellite</a><a class="b alt" style="text-decoration:none" target="_blank" rel="noopener" href="${siteImage(c,140)}">Download aerial image</a></div>`:''}
+</div>
+<div class="card"><h3>Approaches and lanes</h3>
+<p class="status" style="margin-top:0">Read from OpenStreetMap, which is often missing turn lanes. Check each row against the aerial and Street View and fix it. Phases use standard NEMA numbering (main street 2/6, side street 4/8, lefts 1/5/3/7); change them to match the controller.</p>
+<div class="scroll"><table><tr><th>Approach</th><th>Street</th><th class="n">Lanes in</th><th class="n">Left</th><th class="n">Thru</th><th class="n">Right</th><th class="n">Thru φ</th><th class="n">Left φ</th><th>Street View</th><th></th></tr>
+${s.approaches.map((a,i)=>{const p=a.pts&&a.pts.length?a.pts[a.pts.length-1]:null;const h=(TA.LEGS.indexOf(a.dir[0])*90);return`<tr><td><select data-k="approaches.${i}.dir">${TA.DIRS.map(d=>`<option ${d===a.dir?'selected':''}>${d}</option>`).join('')}</select></td>
+<td><input data-k="approaches.${i}.name" value="${esc(a.name)}"></td>${['lanes','L','T','R','phaseT','phaseL'].map(k=>`<td><input data-k="approaches.${i}.${k}" data-num type="number" min="0" max="${k.startsWith('phase')?16:8}" value="${a[k]??''}" style="width:64px"></td>`).join('')}
+<td>${p?`<a target="_blank" rel="noopener" href="${svLink(p[0],p[1],h)}">look ${a.dir}</a>`:'—'}</td><td><button class="b sm del" onclick="site().approaches.splice(${i},1);save();render()">✕</button></td></tr>`}).join('')}
+</table></div><div class="row" style="margin-top:8px"><button class="b alt sm" onclick="site().approaches.push({dir:'NB',name:'',lanes:1,L:0,T:1,R:0,phaseT:'',phaseL:''});save();render()">+ Approach</button></div></div>
+<div class="card"><h3>Signal heads</h3>
+${s.signals.length?`<div class="scroll"><table><tr><th>Head</th><th>Phase</th><th>Note</th><th></th></tr>${s.signals.map((g,i)=>`<tr><td>${esc(g.label||('S'+(i+1)))}</td><td><input data-k="signals.${i}.phase" data-num type="number" min="1" max="16" value="${g.phase??''}" style="width:70px"></td><td><input data-k="signals.${i}.note" value="${esc(g.note||'')}" placeholder="e.g. NB mast arm, 3 heads"></td><td><button class="b sm del" onclick="site().signals.splice(${i},1);save();render()">✕</button></td></tr>`).join('')}</table></div>`:'<p class="status">None yet. <b>Read lanes &amp; signals</b> marks mapped signals; add others at the map center.</p>'}
+<p class="status">The recorder reads each head's lamps from the camera, so give every head you aim a camera at its phase number.</p></div>
+<div class="card"><h3>Notes</h3><textarea data-k="notes" rows="3" style="width:100%" placeholder="Permits, contacts, pole owner, controller type, etc.">${esc(s.notes||'')}</textarea></div>`}
+function siteImage(c,halfM){const x=c[1]*Math.PI/180*R,y=R*Math.log(Math.tan(Math.PI/4+c[0]*Math.PI/360)),k=1/Math.cos(c[0]*Math.PI/180),h=halfM*k;
+ return`${ORTHO}?bbox=${[x-h,y-h,x+h,y+h].map(v=>v.toFixed(1)).join(',')}&bboxSR=3857&imageSR=3857&size=2000,2000&format=jpg&transparent=false&f=image`}
+function msg(t){const m=$('#msg');if(m)m.innerHTML=t}
+function afterSetup(){const s=site();if(typeof L==='undefined'){msg('The map library did not load. Check your connection and reload.');return}
+ const c=s.center||(s.lat!=null?[s.lat,s.lon]:[43.0712,-75.286]);
+ map=L.map('map',{maxZoom:21});if(lastView&&lastView.id===s.id)map.setView(lastView.c,lastView.z);else map.setView(c,s.lat!=null?19:11);map.on('moveend',()=>{lastView={id:s.id,c:map.getCenter(),z:map.getZoom()}});
+ const Ortho=L.TileLayer.extend({getTileUrl(t){const n=2**t.z,sz=2*Math.PI*R/n,x0=-Math.PI*R+t.x*sz,y1=Math.PI*R-t.y*sz;return`${ORTHO}?bbox=${[x0,y1-sz,x0+sz,y1].map(v=>v.toFixed(2)).join(',')}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&transparent=false&f=image`}});
+ const ny=new Ortho('',{maxZoom:21,maxNativeZoom:20,attribution:'NYS ITS Geospatial Services'}).addTo(map);
+ const world=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:21,maxNativeZoom:19,attribution:'Esri World Imagery'});
+ const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:21,maxNativeZoom:19,attribution:'&copy; OpenStreetMap contributors'});
+ L.control.layers({'NYS aerial (best in NY)':ny,'World aerial':world,'Streets':osm},{},{position:'topright'}).addTo(map);L.control.scale({imperial:true,metric:false}).addTo(map);
+ layers.g=L.layerGroup().addTo(map);
+ map.on('click',e=>{setPin(e.latlng.lat,e.latlng.lng)});drawSite();setTimeout(()=>map&&map.invalidateSize(),120)}
+function setPin(lat,lon){const s=site();s.lat=+lat.toFixed(7);s.lon=+lon.toFixed(7);s.center=null;save();
+ render()}
+function drawSite(){const s=site();if(!map)return;layers.g.clearLayers();
+ if(s.lat!=null){const m=L.marker([s.lat,s.lon],{draggable:true,title:'Site'}).addTo(layers.g);m.bindTooltip('Site pin — drag onto the intersection');m.on('dragend',()=>{const p=m.getLatLng();setPin(p.lat,p.lng)})}
+ s.approaches.forEach(a=>{if(!a.pts||a.pts.length<2)return;L.polyline(a.pts,{color:a.main?'#f5b301':'#3fa7ff',weight:6,opacity:.85}).addTo(layers.g);
+  const p=a.pts[Math.max(1,Math.floor(a.pts.length*0.6))]||a.pts[a.pts.length-1];L.marker(p,{interactive:false,icon:L.divIcon({className:'',html:`<div class="leg-lbl">${a.dir} · ${a.L?a.L+'L ':''}${a.T?a.T+'T ':''}${a.R?a.R+'R':''}</div>`,iconAnchor:[30,10]})}).addTo(layers.g)});
+ s.signals.forEach((g,i)=>{const m=L.marker([g.lat,g.lon],{draggable:true,icon:L.divIcon({className:'',html:`<div style="background:#111;color:#fff;border-radius:4px;padding:1px 4px;font-size:11px;border:2px solid #2ecc71">🚦${g.phase?'φ'+g.phase:''}</div>`,iconAnchor:[14,10]})}).addTo(layers.g);
+  m.bindTooltip(g.label||('S'+(i+1)));m.on('dragend',()=>{const p=m.getLatLng();g.lat=p.lat;g.lon=p.lng;save()})});
+ s.units.forEach(u=>{if(u.lat==null)return;const m=L.marker([u.lat,u.lon],{draggable:true,icon:L.divIcon({className:'',html:`<div style="background:#1F3A5F;color:#fff;border-radius:50%;width:30px;height:30px;display:grid;place-items:center;font-size:11px;border:2px solid #fff;box-shadow:0 1px 4px #0006">📷</div>`,iconAnchor:[15,15]})}).addTo(layers.g);
+  m.bindTooltip(u.name);m.on('dragend',()=>{const p=m.getLatLng();u.lat=+p.lat.toFixed(7);u.lon=+p.lng.toFixed(7);save()});
+  if(u.heading!=null&&u.heading!==''){const d=40/111320,h=(+u.heading)*Math.PI/180;L.polyline([[u.lat,u.lon],[u.lat+d*Math.cos(h),u.lon+d*Math.sin(h)/Math.cos(u.lat*Math.PI/180)]],{color:'#1F3A5F',weight:2,dashArray:'4 4'}).addTo(layers.g)}})}
+async function findAddr(){const q=$('#addr').value.trim();if(!q)return;const s=site();s.addr=q;save();msg('Searching…');
+ try{let hit=null;try{const r=await fetch(`${GEOCODE}?SingleLine=${encodeURIComponent(/\bNY\b|New York/i.test(q)?q:q+', NY')}&outSR=4326&maxLocations=1&f=json`);const g=await r.json();const c=(g.candidates||[])[0];if(c&&c.score>=80)hit=[c.location.y,c.location.x]}catch(e){}
+  if(!hit){const r=await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);const g=await r.json();if(g[0])hit=[+g[0].lat,+g[0].lon]}
+  if(!hit){msg('Could not find that. Try "Street & Street, Town" or tap the map.');return}
+  s.lat=+hit[0].toFixed(7);s.lon=+hit[1].toFixed(7);s.center=null;lastView=null;save();render()}catch(e){msg('Search is not reachable right now. Tap the map to place the pin.')}}
+function myLoc(){if(!navigator.geolocation)return msg('No GPS in this browser.');msg('Getting your location…');navigator.geolocation.getCurrentPosition(p=>{const s=site();s.lat=+p.coords.latitude.toFixed(7);s.lon=+p.coords.longitude.toFixed(7);save();render()},e=>msg('Location failed: '+e.message),{enableHighAccuracy:true,timeout:15000})}
+async function readOSM(){const s=site();if(s.lat==null)return;
+ if(s.approaches.length&&!confirm('Replace the current approaches and mapped signals with what OpenStreetMap shows?'))return;
+ msg('Reading lanes and signals from OpenStreetMap…');
+ const r=90,q=`[out:json][timeout:25];(way(around:${r},${s.lat},${s.lon})[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link|service)$"];node(around:${r},${s.lat},${s.lon})[highway=traffic_signals];);out body geom;`;
+ try{const res=await fetch(OVERPASS,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});if(!res.ok)throw new Error('HTTP '+res.status);
+  const j=await res.json(),o=TA.osmApproaches(j,s.lat,s.lon);
+  if(!o.center){msg(o.note);return}
+  s.center=o.center;s.approaches=o.approaches;
+  s.signals=s.signals.filter(g=>!g.osm).concat(o.signals.map((g,i)=>({id:uid(),osm:true,lat:g.lat,lon:g.lon,label:'Mapped signal '+(i+1),phase:''})));
+  save();render();setTimeout(()=>msg(`Found ${o.approaches.length} approaches${o.signalized?' and a mapped traffic signal':' (no signal mapped here — add heads if it is signalized)'}. ${o.approaches.some(a=>!a.turnTags)?'Some approaches have no turn-lane data; check them on the aerial.':''}`),50)}
+ catch(e){msg('OpenStreetMap is not reachable right now ('+esc(e.message)+'). Try again in a minute, or enter the approaches by hand.')}}
+function addUnitHere(){const s=site(),c=map.getCenter(),n=s.units.length+1;s.units.push({id:'U'+n,name:'U'+n,lat:+c.lat.toFixed(7),lon:+c.lng.toFixed(7),heading:'',mountFt:20,covers:s.approaches.map(a=>a.dir),start:'',end:'',v2x:false,lines:{},rois:[]});save();drawSite();msg(`Added unit U${n}. Drag it to its pole, then set it up on the Recorder units tab.`)}
+function addSigHere(){const s=site(),c=map.getCenter();s.signals.push({id:uid(),lat:c.lat,lon:c.lng,label:'Head '+(s.signals.length+1),phase:''});save();render()}
+async function cacheImagery(){const s=site();if(!map)return;const c=s.center||[s.lat,s.lon];msg('Saving imagery around the site for offline use…');
+ const urls=[];[17,18,19,20].forEach(z=>{const n=2**z,lt=c[0]*Math.PI/180,x=(c[1]+180)/360*n,y=(1-Math.log(Math.tan(lt)+1/Math.cos(lt))/Math.PI)/2*n,rr=z-16;
+  for(let i=Math.floor(x)-rr;i<=Math.floor(x)+rr;i++)for(let j=Math.floor(y)-rr;j<=Math.floor(y)+rr;j++){const sz=2*Math.PI*R/n,x0=-Math.PI*R+i*sz,y1=Math.PI*R-j*sz;urls.push(`${ORTHO}?bbox=${[x0,y1-sz,x0+sz,y1].map(v=>v.toFixed(2)).join(',')}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&transparent=false&f=image`)}});
+ let ok=0;await Promise.all(urls.map(u=>fetch(u,{mode:'no-cors'}).then(()=>ok++).catch(()=>{})));msg(`Saved ${ok} of ${urls.length} aerial tiles. They stay available offline in this browser.`)}
+
+// ---------- Recorder units ----------
+function UNITS(){const s=site();return`<h2>Recorder units</h2>
+<div class="card"><p class="status" style="margin-top:0">Each unit is a Raspberry Pi with a camera on a pole. Place units on the Setup map, set them up here, then download each unit's <b>setup file</b> and copy it to the Pi as <code>config.json</code>.</p>
+${s.units.length?'':'<p><b>No units yet.</b> Add one from the Setup & map tab.</p>'}</div>
+${s.units.map((u,i)=>`<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(u.name)}</h3><div class="row"><button class="b sm" onclick="dlConfig(${i})">Download setup file</button><button class="b sm del" onclick="site().units.splice(${i},1);save();render()">Delete</button></div></div>
+<div class="grid2" style="margin-top:10px"><div>
+<div class="row"><label style="width:120px">Name</label><input data-k="units.${i}.name" value="${esc(u.name)}" style="flex:1"></div>
+<div class="row" style="margin-top:6px"><label style="width:120px">Camera faces</label><input data-k="units.${i}.heading" data-num type="number" min="0" max="359" value="${u.heading??''}" style="width:90px"> <span class="status">degrees (0 = north)</span></div>
+<div class="row" style="margin-top:6px"><label style="width:120px">Mount height</label><input data-k="units.${i}.mountFt" data-num type="number" value="${u.mountFt??''}" style="width:90px"> <span class="status">ft</span></div>
+<div class="row" style="margin-top:6px"><label style="width:120px">Start</label><input type="datetime-local" data-k="units.${i}.start" value="${esc(u.start)}"></div>
+<div class="row" style="margin-top:6px"><label style="width:120px">Stop</label><input type="datetime-local" data-k="units.${i}.end" value="${esc(u.end)}"></div>
+<div class="row" style="margin-top:6px"><label style="width:120px">Covers</label>${s.approaches.map(a=>`<label><input type="checkbox" ${u.covers.includes(a.dir)?'checked':''} onchange="toggleCover(${i},'${a.dir}',this.checked)"> ${a.dir}</label>`).join(' ')||'<span class="status">add approaches first</span>'}</div>
+<div class="row" style="margin-top:10px"><label><input type="checkbox" data-k="units.${i}.v2x" ${u.v2x?'checked':''}> Log connected-vehicle broadcasts (phase 2)</label></div>
+</div><div>
+<b>Camera calibration</b>
+<p class="status" style="margin-top:2px">On the Pi, run <code>python3 recorder.py --snapshot</code> and load the picture here. Then draw a line across each approach where vehicles <i>enter</i>, a line across each leg where they <i>leave</i>, and a box around each signal lamp.</p>
+<div class="row"><label class="b alt sm">Load camera snapshot<input type="file" accept="image/*" hidden onchange="loadSnap(${i},this.files[0])"></label>
+<select id="tool${i}">${calTools(u).map(t=>`<option value="${t[0]}">${t[1]}</option>`).join('')}</select><button class="b alt sm" onclick="undoCal(${i})">Undo last</button></div>
+<canvas id="cal${i}" class="cal" width="640" height="360" style="width:100%;margin-top:8px;border-radius:6px;background:#222;touch-action:none;cursor:crosshair"></canvas>
+<div class="status" id="calmsg${i}">${calSummary(u)}</div>
+</div></div></div>`).join('')}
+<div class="card warn"><h3>Phase 2 — connected-vehicle broadcasts (planning)</h3>
+<p style="margin-top:0">Some signals already broadcast their status over the air for connected vehicles: SPaT (which phase is green and for how long) and MAP (the lane geometry), defined in SAE J2735, sent by roadside units on 5.9 GHz (C-V2X). With a C-V2X receiver attached, a unit can log these messages <b>receive-only</b> next to the camera data. That gives exact phase timing, including time left in green, for future AI corridor optimization.</p>
+<ul class="status"><li>Hardware: a C-V2X module or onboard unit that forwards decoded messages to the Pi (e.g. over UDP). A plain Raspberry Pi radio cannot receive these.</li>
+<li>Only a few NY corridors have roadside units today. Ask the signal owner (NYSDOT region or the city) which ones broadcast.</li>
+<li>Receive and log only. Never transmit, and never connect to a controller or its cabinet network without the owner's written OK.</li></ul></div>`}
+function toggleCover(i,d,on){const u=site().units[i];u.covers=on?[...new Set([...u.covers,d])]:u.covers.filter(x=>x!==d);save()}
+function calTools(u){const s=site(),t=[];u.covers.forEach(d=>t.push(['in:'+d,`Entry line — ${d} (vehicles arriving)`]));
+ TA.LEGS.forEach(l=>{if(s.approaches.some(a=>a.leg===l||TA.legOf(a.dir)===l))t.push(['out:'+l,`Exit line — leaving to the ${l}`])});
+ const ph=[...new Set(s.approaches.flatMap(a=>[a.phaseT,a.phaseL]).filter(Boolean).concat(s.signals.map(g=>g.phase).filter(Boolean)))].sort((a,b)=>a-b);
+ ph.forEach(p=>['R','Y','G'].forEach(c=>t.push([`sig:${p}:${c}`,`Signal φ${p} — ${({R:'red',Y:'yellow',G:'green'})[c]} lamp (box)`])));
+ return t}
+function calSummary(u){const n=Object.keys(u.lines||{}).length,b=(u.rois||[]).length;return`${n} line${n===1?'':'s'}, ${b} lamp box${b===1?'':'es'} drawn.${n?' '+Object.keys(u.lines).join(', '):''}`}
+const snaps={};
+async function afterUnits(){const s=site();for(let i=0;i<s.units.length;i++){const u=s.units[i];snaps[u.id]=snaps[u.id]||await idb.get('snap-'+s.id+'-'+u.id).catch(()=>null);setupCal(i)}}
+async function loadSnap(i,f){if(!f)return;const s=site(),u=s.units[i];const url=await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result);r.readAsDataURL(f)});
+ snaps[u.id]=url;await idb.set('snap-'+s.id+'-'+u.id,url);setupCal(i)}
+function setupCal(i){const s=site(),u=s.units[i],cv=$('#cal'+i);if(!cv)return;const ctx=cv.getContext('2d');let img=null,pending=null;
+ const draw=()=>{if(img){cv.width=img.naturalWidth;cv.height=img.naturalHeight;ctx.drawImage(img,0,0)}else{ctx.fillStyle='#222';ctx.fillRect(0,0,cv.width,cv.height);ctx.fillStyle='#aaa';ctx.font='16px system-ui';ctx.fillText('Load a camera snapshot to draw count lines and lamp boxes',20,cv.height/2)}
+  const W=cv.width,H=cv.height,lw=Math.max(2,W/320);ctx.lineWidth=lw;ctx.font=`${Math.max(12,W/50)}px system-ui`;
+  Object.entries(u.lines||{}).forEach(([k,l])=>{ctx.strokeStyle=k.startsWith('in')?'#00e676':'#ff9100';ctx.beginPath();ctx.moveTo(l[0][0]*W,l[0][1]*H);ctx.lineTo(l[1][0]*W,l[1][1]*H);ctx.stroke();ctx.fillStyle=ctx.strokeStyle;ctx.fillText(k,l[0][0]*W+4,l[0][1]*H-4)});
+  (u.rois||[]).forEach(r=>{ctx.strokeStyle=({R:'#ff1744',Y:'#ffd600',G:'#00e676'})[r.c];ctx.strokeRect(r.x*W,r.y*H,r.w*W,r.h*H);ctx.fillStyle=ctx.strokeStyle;ctx.fillText('φ'+r.p,r.x*W,r.y*H-3)});
+  if(pending){ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(pending[0]*W,pending[1]*H,lw*2.5,0,7);ctx.fill()}};
+ if(snaps[u.id]){img=new Image();img.onload=draw;img.src=snaps[u.id]}else draw();
+ cv.onpointerdown=e=>{if(!img)return;const r=cv.getBoundingClientRect(),p=[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height].map(v=>+v.toFixed(4));
+  const tool=$('#tool'+i).value;if(!tool)return;if(!pending){pending=p;draw();return}
+  const a=pending;pending=null;
+  if(tool.startsWith('sig:')){const[,ph,c]=tool.split(':');u.rois=(u.rois||[]).filter(r=>!(r.p==ph&&r.c===c));u.rois.push({p:+ph,c,x:Math.min(a[0],p[0]),y:Math.min(a[1],p[1]),w:Math.abs(p[0]-a[0]),h:Math.abs(p[1]-a[1])})}
+  else{u.lines=u.lines||{};u.lines[tool]=[a,p]}
+  u._last=tool;save();draw();$('#calmsg'+i).textContent=calSummary(u);const sel=$('#tool'+i);if(sel.selectedIndex<sel.options.length-1)sel.selectedIndex++}}
+function undoCal(i){const u=site().units[i],k=u._last;if(!k)return;if(k.startsWith('sig:')){const[,ph,c]=k.split(':');u.rois=u.rois.filter(r=>!(r.p==ph&&r.c===c))}else delete u.lines[k];u._last=null;save();setupCal(i);$('#calmsg'+i).textContent=calSummary(u)}
+function dlConfig(i){const s=site(),u=s.units[i];
+ const cfg={format:'decker-traffic-unit/1',site:{id:s.id,name:s.name,address:s.addr,lat:s.center?s.center[0]:s.lat,lon:s.center?s.center[1]:s.lon},
+  unit:{id:u.id,name:u.name,lat:u.lat,lon:u.lon,heading_deg:u.heading===''?null:u.heading,mount_ft:u.mountFt},
+  schedule:{start:u.start||null,stop:u.end||null},
+  approaches:s.approaches.filter(a=>u.covers.includes(a.dir)).map(a=>({dir:a.dir,leg:a.leg||TA.legOf(a.dir),street:a.name,lanes:a.lanes,L:a.L,T:a.T,R:a.R,phase_through:a.phaseT||null,phase_left:a.phaseL||null})),
+  lines:u.lines||{},signal_lamps:(u.rois||[]).map(r=>({phase:r.p,color:r.c,box:[r.x,r.y,r.w,r.h]})),
+  detect:{model:'yolo11n.pt',confidence:0.35,classes:['car','truck','bus','motorcycle','bicycle','person'],exit_timeout_s:45,save_video:false},
+  signal:{lamp_on_brightness:0.55,debounce_s:0.4},
+  v2x:{enabled:!!u.v2x,listen:'udp://0.0.0.0:47347'},
+  output:{folder:'data',file_per_day:true}};
+ const miss=[];if(!Object.keys(cfg.lines).some(k=>k.startsWith('in:')))miss.push('no entry lines');if(!Object.keys(cfg.lines).some(k=>k.startsWith('out:')))miss.push('no exit lines (turns will be unknown)');
+ if(miss.length&&!confirm('This unit has '+miss.join(' and ')+'. Download the setup file anyway?'))return;
+ download(`config-${u.id}.json`,JSON.stringify(cfg,null,2),'application/json')}
+
+// ---------- Counts ----------
+function DATA(){const s=site();const d=data;let body='';
+ if(d&&d.veh.length){const tot=TA.totals(d.veh),bs=TA.bins(d.veh),pk=TA.peaks(bs);window._pk=pk;
+  const sel=+(localStorage.getItem('dtr.pk')||0),ph=(pk[sel]||pk[0]).ph;
+  body=`<div class="card"><div class="kpi"><div><b>${f0(tot.n)}</b><span>vehicles counted</span></div><div><b>${tot.days}</b><span>day${tot.days>1?'s':''} · ${fmtD(tot.start)}</span></div><div><b>${fmtT(tot.start)}–${fmtT(tot.end)}</b><span>count period</span></div><div><b>${f1(100*((tot.byC.truck||0)+(tot.byC.bus||0))/tot.n)}%</b><span>heavy vehicles</span></div></div>
+  <canvas id="volc" width="1000" height="260" style="width:100%"></canvas><p class="status">15-minute volumes, all approaches. Shaded bars are the peak hours.</p></div>
+  <div class="card"><h3>Peak hours</h3><div class="scroll"><table><tr><th>Period</th><th>Peak hour</th><th class="n">Volume</th><th class="n">Peak 15 min</th><th class="n">PHF</th><th class="n">Heavy %</th></tr>
+  ${pk.map((p,i)=>`<tr><td><label><input type="radio" name="pk" ${i===sel?'checked':''} onchange="localStorage.setItem('dtr.pk',${i});render()"> ${p.label}</label></td>${p.ph?`<td>${fmtT(p.ph.start)}–${fmtT(p.ph.end)}</td><td class="n">${f0(p.ph.vol)}</td><td class="n">${p.ph.max15}</td><td class="n">${p.ph.phf.toFixed(2)}</td><td class="n">${p.ph.heavyPct}</td>`:'<td colspan="5" class="status">no data in this period</td>'}</tr>`).join('')}</table></div></div>
+  ${ph?`<div class="card"><h3>Turning movements — ${(pk[sel]||pk[0]).label}, ${fmtT(ph.start)}–${fmtT(ph.end)}</h3>${tmcTable(ph)}<div class="row noprint" style="margin-top:8px"><button class="b alt sm" onclick="dlTmc()">Download 15-min counts (CSV)</button></div></div>`:''}
+  <div class="card"><h3>Totals by approach and vehicle type</h3><div class="row">${Object.entries(tot.byA).map(([k,v])=>`<span class="pill">${k}: ${f0(v)}</span>`).join('')}</div><div class="row" style="margin-top:6px">${Object.entries(tot.byC).map(([k,v])=>`<span class="pill">${k}: ${f0(v)}</span>`).join('')}</div>
+  ${d.ped.length?`<p>Pedestrians: ${f0(d.ped.length)}</p>`:''}${d.bad?`<p class="status">${d.bad} line(s) in the files could not be read and were skipped.</p>`:''}</div>`}
+ else if(d&&d.sig.length)body='<div class="card"><p>This data has signal states but no vehicle counts. See the Signal timing tab.</p></div>';
+ return`<h2>Counts — ${esc(s.name)}</h2>
+<div class="card noprint"><div class="row"><label class="b">Import recorder files (CSV)<input type="file" accept=".csv,text/csv,text/plain" multiple hidden onchange="importCsv(this.files)"></label><button class="b alt" onclick="clearData()">Clear data</button></div>
+<p class="status">Copy the files from each Pi's <code>data</code> folder (one per unit per day) and import them all; they are merged by time. ${d?`Loaded: ${f0(d.veh.length)} vehicles, ${f0(d.sig.length)} signal changes.`:'Nothing loaded yet.'}</p></div>${body}`}
+function tmcTable(ph){const s=site(),dirs=TA.DIRS.filter(d=>Object.keys(ph.mov).some(k=>k.startsWith(d)));const M=['L','T','R','U','?'];const used=M.filter(m=>dirs.some(d=>ph.mov[d+'-'+m]));
+ const name=d=>{const a=s.approaches.find(x=>x.dir===d);return a&&a.name?` <span class="status">${esc(a.name)}</span>`:''};
+ return`<div class="scroll"><table><tr><th>Approach</th>${used.map(m=>`<th class="n">${({L:'Left',T:'Thru',R:'Right',U:'U-turn','?':'Unknown'})[m]}</th>`).join('')}<th class="n">Total</th></tr>
+ ${dirs.map(d=>{const t=used.reduce((a,m)=>a+(ph.mov[d+'-'+m]||0),0);return`<tr><td><b>${d}</b>${name(d)}</td>${used.map(m=>`<td class="n">${ph.mov[d+'-'+m]||0}</td>`).join('')}<td class="n"><b>${t}</b></td></tr>`}).join('')}
+ <tr><th>Total</th>${used.map(m=>`<th class="n">${dirs.reduce((a,d)=>a+(ph.mov[d+'-'+m]||0),0)}</th>`).join('')}<th class="n">${ph.vol}</th></tr></table></div>`}
+async function importCsv(files){const s=site();let txt=(await idb.get('csv-'+s.id).catch(()=>null))||'';for(const f of files)txt+='\n'+await f.text();await idb.set('csv-'+s.id,txt);data=null;render()}
+async function clearData(){if(!confirm('Remove all imported count and signal data for this site from this device?'))return;await idb.del('csv-'+site().id);data=null;render()}
+function afterData(){const cv=$('#volc');if(!cv||!data)return;const bs=TA.bins(data.veh),pk=window._pk||[];const ctx=cv.getContext('2d'),W=cv.width,H=cv.height,pad=34;
+ const max=Math.max(...bs.map(b=>b.n),1),bw=(W-pad-8)/bs.length;ctx.clearRect(0,0,W,H);ctx.font='12px system-ui';ctx.fillStyle='#5b6472';
+ for(let g=0;g<=4;g++){const y=H-22-(H-40)*g/4;ctx.fillText(Math.round(max*g/4),2,y+4);ctx.strokeStyle='#eee';ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(W,y);ctx.stroke()}
+ const inPk=t=>pk.slice(0,3).some(p=>p.ph&&t>=p.ph.start&&t<p.ph.end);
+ bs.forEach((b,i)=>{const h=(H-40)*b.n/max;ctx.fillStyle=inPk(b.t)?'#f5b301':'#1F3A5F';ctx.fillRect(pad+i*bw+1,H-22-h,Math.max(1,bw-2),h);
+  const d=new Date(b.t);if(d.getMinutes()===0&&(bs.length<60||d.getHours()%2===0)){ctx.fillStyle='#5b6472';ctx.fillText(d.toLocaleTimeString([], {hour:'numeric'}),pad+i*bw,H-6)}})}
+function dlTmc(){const bs=TA.bins(data.veh),keys=[];TA.DIRS.forEach(d=>['L','T','R','U','?'].forEach(m=>{if(bs.some(b=>b.mov[d+'-'+m]))keys.push(d+'-'+m)}));
+ const rows=['Start,'+keys.join(',')+',Total,Heavy'].concat(bs.map(b=>{const d=new Date(b.t);return`${d.toLocaleDateString()} ${d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})},${keys.map(k=>b.mov[k]||0).join(',')},${b.n},${b.heavy}`}));
+ download(`${site().name.replace(/[^\w]+/g,'-')}-15min.csv`,rows.join('\n'),'text/csv')}
+
+// ---------- Signal timing ----------
+function sigWindow(){if(!data)return[];if(win==='all')return data.sig;const pk=data.veh.length?TA.peaks(TA.bins(data.veh)):[];const p=pk[+win];if(!p||!p.ph)return data.sig;return data.sig.filter(e=>e.t>=p.ph.start-120000&&e.t<p.ph.end)}
+function SIGNAL(){const s=site();if(!data||!data.sig.length)return`<h2>Signal timing</h2><div class="card"><p>No signal data yet. Draw lamp boxes for each phase on the Recorder units tab so the Pi logs the lights, then import its files on the Counts tab.</p></div>`;
+ const pk=data.veh.length?TA.peaks(TA.bins(data.veh)):[];const r=TA.signal(sigWindow());if(!r)return'<h2>Signal timing</h2><div class="card">No signal changes in this period.</div>';
+ const serves=p=>s.approaches.filter(a=>+a.phaseT===p||+a.phaseL===p).map(a=>`${a.dir} ${+a.phaseT===p?'thru':'left'}`).join(', ');
+ const barr=[];r.phases.forEach(p=>{if(!barr.some(g=>g.includes(p))){const g=[p,...r.rows.find(x=>x.p===p).with];barr.push([...new Set(g)].sort((a,b)=>a-b))}});
+ const selPk=win==='all'?null:pk[+win]&&pk[+win].ph;const V=selPk?TA.vc(selPk,r,s.approaches):[];
+ return`<h2>Signal timing — ${esc(s.name)}</h2>
+<div class="card noprint"><div class="row"><label>Analyze</label><select onchange="win=this.value;render()"><option value="all" ${win==='all'?'selected':''}>All data (${fmtT(data.sig[0].t)}–${fmtT(data.sig[data.sig.length-1].t)})</option>${pk.map((p,i)=>p.ph?`<option value="${i}" ${win===String(i)?'selected':''}>${p.label}: ${fmtT(p.ph.start)}–${fmtT(p.ph.end)}</option>`:'').join('')}</select></div>
+<p class="status">Timing changes through the day on most signals, so check the peak hours separately. Actuated phases show a range; a phase that always runs the same green is fixed time or maxing out.</p></div>
+<div class="card"><div class="kpi"><div><b>${r.cycle?f1(r.cycle.med)+' s':'—'}</b><span>cycle length (median)</span></div><div><b>${r.cycle?f0(r.cycle.min)+'–'+f0(r.cycle.max)+' s':'—'}</b><span>cycle range</span></div><div><b>${r.cycle?r.cycle.n:0}</b><span>cycles analyzed</span></div><div><b>${r.phases.length}</b><span>phases seen</span></div></div>
+<p><b>Phase order:</b> ${r.seq.length?r.seq.slice(0,3).map(([k,n],i)=>`${i?'<span class="status"> or </span>':''}<span class="pill">${k.split('-').map(p=>'φ'+p).join(' → ')}</span>${i?` <span class="status">(${n} cycles)</span>`:` <span class="status">(${n} of ${r.seq.reduce((a,b)=>a+b[1],0)} cycles)</span>`}`).join(''):'—'}</p>
+<p><b>Phases that run together:</b> ${barr.map(g=>`<span class="pill">${g.map(p=>'φ'+p).join(' + ')}</span>`).join(' ')} ${r.flash?'<br><b style="color:var(--bad)">Flashing operation was recorded during this period.</b>':''}</p></div>
+<div class="card"><h3>Phase timing</h3><div class="scroll"><table><tr><th>Phase</th><th>Serves</th><th class="n">Times served</th><th class="n">Green avg</th><th class="n">Green min–max</th><th class="n">Yellow</th><th class="n">Red clear</th><th class="n">Split</th><th class="n">% cycle</th><th>Operation</th></tr>
+${r.rows.map(x=>`<tr><td><b>φ${x.p}</b></td><td>${esc(serves(x.p))||'<span class="status">—</span>'}</td><td class="n">${x.served}</td><td class="n">${x.g?f1(x.g.mean):'—'}</td><td class="n">${x.g?f0(x.g.min)+'–'+f0(x.g.max):'—'}</td><td class="n">${x.y?f1(x.y.mean):'—'}</td><td class="n">${x.ar?f1(x.ar.mean):'—'}</td><td class="n">${x.split?f1(x.split):'—'}</td><td class="n">${x.pctCycle??'—'}</td><td>${x.mode}${x.skipPct>10?` <span class="status">(skipped ${x.skipPct}%)</span>`:''}</td></tr>`).join('')}
+</table></div><p class="status">Seconds. Split = green + yellow + red clearance. Red clearance is measured to the next conflicting green, so it reads 0 between a left and its own through.</p></div>
+${V.length?`<div class="card"><h3>Rough v/c — ${pk[+win].label}</h3><div class="scroll"><table><tr><th>Movement</th><th class="n">Phase</th><th class="n">Lanes</th><th class="n">Volume</th><th class="n">Capacity</th><th class="n">v/c</th></tr>${V.map(v=>`<tr><td>${v.dir} ${v.grp==='T'?'thru+right':'left'}</td><td class="n">φ${v.p}</td><td class="n">${v.lanes}</td><td class="n">${v.v}</td><td class="n">${v.cap}</td><td class="n" style="color:${v.vc>1?'var(--bad)':v.vc>0.85?'var(--warn)':'inherit'}"><b>${v.vc??'—'}</b></td></tr>`).join('')}</table></div>
+<p class="status">Screening only: 1,800 veh/hr/lane saturation flow, effective green = green + yellow − 2 s, no permitted-left or right-turn-on-red adjustments. Use Synchro or HCS for the study itself.</p></div>`:''}
+<div class="card"><h3>Signal timeline</h3><canvas id="sigc" width="1000" height="${40+r.phases.length*26}" style="width:100%"></canvas><p class="status">First three cycles in this period. Green, yellow and red as recorded.</p></div>`}
+function afterSignal(){const cv=$('#sigc');if(!cv)return;const r=TA.signal(sigWindow());if(!r)return;const ctx=cv.getContext('2d'),W=cv.width,pad=44;
+ const refG=r.iv[r.ref].filter(x=>x.s==='G');if(refG.length<2)return;const t0=refG[0].t,t1=(refG[Math.min(3,refG.length-1)]).t;const sx=t=>pad+(W-pad-8)*(t-t0)/(t1-t0);
+ ctx.font='13px system-ui';r.phases.forEach((p,i)=>{const y=20+i*26;ctx.fillStyle='#1F3A5F';ctx.fillText('φ'+p,6,y+14);
+  r.iv[p].forEach(x=>{const a=Math.max(x.t,t0),b=Math.min(x.end??t1,t1);if(b<=a)return;ctx.fillStyle=({G:'#2ecc71',Y:'#f1c40f',R:'#e74c3c',D:'#555',F:'#e67e22'})[x.s];ctx.fillRect(sx(a),y,Math.max(1,sx(b)-sx(a)),18)})});
+ ctx.fillStyle='#5b6472';for(let t=t0;t<=t1;t+=10000){const x=sx(t);ctx.fillRect(x,cv.height-16,1,5);if(((t-t0)/1000)%30===0)ctx.fillText(((t-t0)/1000)+'s',x-6,cv.height-2)}}
+
+// ---------- Report ----------
+function REPORT(){const s=site(),d=data;const pk=d&&d.veh.length?TA.peaks(TA.bins(d.veh)):[];const tot=d&&d.veh.length?TA.totals(d.veh):null;const r=d&&d.sig.length?TA.signal(d.sig):null;
+ return`<div class="row noprint" style="justify-content:space-between"><h2>Report</h2><button class="b" onclick="print()">Print / save PDF</button></div>
+<div class="card"><h2 style="margin-bottom:2px">${esc(s.name)}</h2><div class="status">${esc(s.addr||'')} · Decker Engineering · prepared ${fmtD(Date.now())}</div>
+<h3 style="margin-top:14px">Intersection</h3>${s.approaches.length?`<table><tr><th>Approach</th><th>Street</th><th class="n">Lanes</th><th>Lane use</th><th class="n">Phases</th></tr>${s.approaches.map(a=>`<tr><td>${a.dir}</td><td>${esc(a.name)}</td><td class="n">${a.lanes}</td><td>${[a.L&&a.L+' left',a.T&&a.T+' thru',a.R&&a.R+' right'].filter(Boolean).join(', ')||'—'}</td><td class="n">${[a.phaseT,a.phaseL].filter(Boolean).map(p=>'φ'+p).join(' / ')||'—'}</td></tr>`).join('')}</table>`:'<p class="status">No approaches entered.</p>'}
+${tot?`<h3 style="margin-top:14px">Counts</h3><p>${f0(tot.n)} vehicles counted ${fmtD(tot.start)}, ${fmtT(tot.start)}–${fmtT(tot.end)}; ${f1(100*((tot.byC.truck||0)+(tot.byC.bus||0))/tot.n)}% heavy vehicles.</p>
+<table><tr><th>Period</th><th>Peak hour</th><th class="n">Volume</th><th class="n">PHF</th><th class="n">Heavy %</th></tr>${pk.map(p=>`<tr><td>${p.label}</td>${p.ph?`<td>${fmtT(p.ph.start)}–${fmtT(p.ph.end)}</td><td class="n">${f0(p.ph.vol)}</td><td class="n">${p.ph.phf.toFixed(2)}</td><td class="n">${p.ph.heavyPct}</td>`:'<td colspan="4">—</td>'}</tr>`).join('')}</table>
+${pk.slice(0,3).filter(p=>p.ph).map(p=>`<h3 style="margin-top:12px">${p.label} turning movements (${fmtT(p.ph.start)}–${fmtT(p.ph.end)})</h3>${tmcTable(p.ph)}`).join('')}`:''}
+${r?`<h3 style="margin-top:14px">Signal timing (all data)</h3><p>Cycle length ${r.cycle?f1(r.cycle.med)+' s median ('+f0(r.cycle.min)+'–'+f0(r.cycle.max)+' s)':'not determined'}; phase order ${r.seq[0]?r.seq[0][0].split('-').map(p=>'φ'+p).join(' → '):'—'}.</p>
+<table><tr><th>Phase</th><th class="n">Green avg</th><th class="n">Green range</th><th class="n">Yellow</th><th class="n">Red clear</th><th class="n">Split</th><th>Operation</th></tr>${r.rows.map(x=>`<tr><td>φ${x.p}</td><td class="n">${x.g?f1(x.g.mean):'—'}</td><td class="n">${x.g?f0(x.g.min)+'–'+f0(x.g.max):'—'}</td><td class="n">${x.y?f1(x.y.mean):'—'}</td><td class="n">${x.ar?f1(x.ar.mean):'—'}</td><td class="n">${x.split?f1(x.split):'—'}</td><td>${x.mode}</td></tr>`).join('')}</table>`:''}
+${!tot&&!r?'<p class="status">Import recorder data on the Counts tab to fill in the results.</p>':''}
+<p class="status" style="margin-top:16px">Counts and signal states were collected with an automated video recorder and classified by software. Spot-check against manual counts before using them in a stamped study.</p></div>`}
+
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('../sw.js').catch(()=>{});
+</script>
+</body>
+</html>

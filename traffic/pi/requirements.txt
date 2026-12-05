@@ -1,0 +1,4 @@
+ultralytics>=8.3
+opencv-python-headless>=4.8
+numpy
+# picamera2 comes with Raspberry Pi OS (sudo apt install python3-picamera2)
