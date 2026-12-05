@@ -282,7 +282,7 @@ function dlConfig(i){const s=site(),u=s.units[i];
   schedule:{start:u.start||null,stop:u.end||null},
   approaches:s.approaches.filter(a=>u.covers.includes(a.dir)).map(a=>({dir:a.dir,leg:a.leg||TA.legOf(a.dir),street:a.name,lanes:a.lanes,L:a.L,T:a.T,R:a.R,phase_through:a.phaseT||null,phase_left:a.phaseL||null})),
   lines:u.lines||{},signal_lamps:(u.rois||[]).map(r=>({phase:r.p,color:r.c,box:[r.x,r.y,r.w,r.h]})),
-  detect:{model:'yolo11n.pt',confidence:0.35,classes:['car','truck','bus','motorcycle','bicycle','person'],exit_timeout_s:45,save_video:false},
+  detect:{model:'yolo11n_ncnn_model',confidence:0.35,classes:['car','truck','bus','motorcycle','bicycle','person'],exit_timeout_s:45,save_video:false},
   signal:{lamp_on_brightness:0.55,debounce_s:0.4},
   v2x:{enabled:!!u.v2x,listen:'udp://0.0.0.0:47347'},
   output:{folder:'data',file_per_day:true}};
