@@ -1,0 +1,13 @@
+[Unit]
+Description=Birdhouse Traffic Recorder
+After=network.target
+
+[Service]
+WorkingDirectory=/home/pi/birdhouse
+ExecStart=/home/pi/birdhouse/venv/bin/python /home/pi/birdhouse/recorder.py --config /home/pi/birdhouse/config.json
+Restart=always
+RestartSec=10
+User=pi
+
+[Install]
+WantedBy=multi-user.target

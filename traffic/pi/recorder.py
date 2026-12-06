@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Decker Traffic Recorder — Raspberry Pi unit software.
+"""Birdhouse Traffic Recorder — Raspberry Pi unit software.
 
 Counts vehicles by approach and turning movement and logs signal lamp states
-from one camera, using the config.json made in the Decker Traffic Recorder app.
+from one camera, using the config.json made in the Birdhouse Traffic Recorder app.
 
   python3 recorder.py --snapshot          save snapshot.jpg for calibration in the app
   python3 recorder.py                      record (waits for the scheduled start, stops at the stop time)
@@ -221,7 +221,7 @@ class Counter2:
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Decker Traffic Recorder unit')
+    ap = argparse.ArgumentParser(description='Birdhouse Traffic Recorder unit')
     ap.add_argument('--config', default='config.json')
     ap.add_argument('--source', help='video file, RTSP URL or USB camera number instead of the Pi camera')
     ap.add_argument('--snapshot', action='store_true', help='save snapshot.jpg and exit')
@@ -303,7 +303,7 @@ def main():
                 cv2.line(view, (int(a[0] * W), int(a[1] * H)), (int(b[0] * W), int(b[1] * H)), (0, 230, 118) if k.startswith('in') else (0, 145, 255), 2)
                 cv2.putText(view, k, (int(a[0] * W), int(a[1] * H) - 4), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
             cv2.putText(view, ' '.join('φ%s:%s' % (p, s) for p, s in sorted(lamps.state.items())), (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
-            cv2.imshow('Decker recorder', view)
+            cv2.imshow('Birdhouse recorder', view)
             if cv2.waitKey(1) & 0xFF == ord('q'):
                 break
         if time.time() - t_prev > 30:  # small picture for aiming / checking on the status page

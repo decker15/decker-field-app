@@ -1,0 +1,13 @@
+[Unit]
+Description=Birdhouse unit status page (on-site Wi-Fi)
+After=network.target
+
+[Service]
+WorkingDirectory=/home/pi/birdhouse
+ExecStart=/home/pi/birdhouse/venv/bin/python /home/pi/birdhouse/unitweb.py
+Restart=always
+RestartSec=5
+User=root
+
+[Install]
+WantedBy=multi-user.target
