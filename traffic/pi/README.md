@@ -25,7 +25,7 @@ Mounting on a signal or utility pole needs the owner's permission (NYSDOT highwa
 ```bash
 sudo apt update && sudo apt install -y python3-picamera2 python3-venv
 mkdir -p ~/birdhouse && cd ~/birdhouse
-for f in recorder.py unitweb.py v2x_logger.py requirements.txt install.sh birdhouse-recorder.service birdhouse-unitweb.service; do
+for f in recorder.py unitweb.py v2x_logger.py radar_logger.py uploader.py requirements.txt install.sh install-osprey.sh birdhouse-recorder.service birdhouse-unitweb.service; do
   wget -q https://decker15.github.io/decker-field-app/traffic/pi/$f; done
 bash install.sh GEN-NE 'wifi-password' 'page-password'   # use the unit ID shown in the app
 ```

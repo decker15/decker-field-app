@@ -12,6 +12,8 @@ from one camera, using the config.json made in the Birdhouse Traffic Recorder ap
 Output: data/<unit>_<YYYY-MM-DD>.csv with rows  ts,unit,kind,a,b,c
   veh: approach (NB/EB/SB/WB), movement (L/T/R/U/?), class
   sig: phase, state (G/Y/R/D)
+Unit level comes from the setup file (unit.tier): Sparrow counts only; Hawk and Osprey
+also read the signal lamps. Osprey runs extra programs alongside this one (install-osprey.sh).
 Only counts and lamp states are stored. No video or images are kept unless save_video is turned on.
 """
 import argparse
@@ -244,6 +246,7 @@ def main():
     with open(args.config) as f:
         cfg = json.load(f)
     unit = cfg['unit']['id']
+    tier = (cfg['unit'].get('tier') or 'hawk').lower()   # sparrow = counts only; hawk / osprey = counts + signal lamps
     det = cfg.get('detect', {})
     sched = cfg.get('schedule', {})
     start, stop = parse_time(sched.get('start')), parse_time(sched.get('stop'))
@@ -266,7 +269,7 @@ def main():
     conf = det.get('confidence', 0.35)
 
     log = Log(os.path.join(os.path.dirname(os.path.abspath(args.config)), cfg.get('output', {}).get('folder', 'data')), unit)
-    lamps = Lamps(cfg.get('signal_lamps', []), cfg.get('signal', {}).get('lamp_on_brightness', 0.55), cfg.get('signal', {}).get('debounce_s', 0.4))
+    lamps = Lamps([] if tier == 'sparrow' else cfg.get('signal_lamps', []), cfg.get('signal', {}).get('lamp_on_brightness', 0.55), cfg.get('signal', {}).get('debounce_s', 0.4))
     counter = Counter2(cfg)
     if not counter.ins:
         print('Warning: no entry lines in config.json; vehicles will not be counted (signal states still are).')
@@ -277,7 +280,9 @@ def main():
     _signal.signal(_signal.SIGTERM, stop_handler)
     _signal.signal(_signal.SIGINT, stop_handler)
 
-    print('Recording unit %s. Ctrl+C to stop.' % unit)
+    if tier == 'sparrow' and cfg.get('signal_lamps'):
+        print('Sparrow unit: signal lamp boxes in the setup file are ignored (counts only).')
+    print('Recording %s unit %s. Ctrl+C to stop.' % (tier.capitalize(), unit))
     base = os.path.dirname(os.path.abspath(args.config))
     started = now_iso()
     frames, t_stat, t_fps, t_prev = 0, 0, time.time(), 0
@@ -316,7 +321,7 @@ def main():
             t_prev = time.time()
         if time.time() - t_stat > 15:  # heartbeat for the on-site status page
             fps = frames / max(1e-6, time.time() - t_fps)
-            status = {'unit': unit, 'name': cfg['unit'].get('name', unit), 'started': started, 'time': now_iso(), 'fps': round(fps, 1),
+            status = {'unit': unit, 'tier': tier, 'name': cfg['unit'].get('name', unit), 'started': started, 'time': now_iso(), 'fps': round(fps, 1),
                       'vehicles': log.counts['veh'], 'signal_changes': log.counts['sig'], 'pedestrians': log.counts['ped'], 'phases': lamps.state}
             try:
                 status['cpu_temp_c'] = int(open('/sys/class/thermal/thermal_zone0/temp').read()) / 1000

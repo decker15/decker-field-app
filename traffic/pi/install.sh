@@ -27,3 +27,4 @@ sudo systemctl restart birdhouse-unitweb
 echo
 echo "Done. In the field: join Wi-Fi BIRDHOUSE-$ID, open http://10.42.0.1:8080 (user: birdhouse)."
 echo "At home on your own Wi-Fi: http://$(hostname).local:8080"
+echo "Osprey unit? Now run: bash install-osprey.sh"
