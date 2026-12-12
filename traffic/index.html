@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Decker Traffic Recorder</title>
+<title>Birdhouse Traffic Recorder</title>
 <meta name="theme-color" content="#1F3A5F">
 <link rel="icon" href="../icon-192.png">
 <link rel="apple-touch-icon" href="../icon-192.png">
@@ -49,10 +49,10 @@ canvas{max-width:100%}
 </style>
 </head>
 <body>
-<header><h1>Decker Traffic Recorder</h1><select id="sitePick" aria-label="Study site"></select></header>
+<header><h1>Birdhouse Traffic Recorder</h1><select id="sitePick" aria-label="Study site"></select></header>
 <nav id="tabs"></nav>
 <main id="view"></main>
-<div class="foot">Decker Engineering · traffic counts, peak hours and signal timing · data stays on this device unless you export it</div>
+<div class="foot">Traffic counts, peak hours and signal timing · data stays on this device unless you export it</div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="analysis.js"></script>
@@ -85,6 +85,8 @@ const idb=(()=>{let dbp;const open=()=>dbp||(dbp=new Promise((ok,no)=>{const r=i
 // ---------- state ----------
 const TABS=[['sites','Sites'],['setup','Setup & map'],['units','Recorder units'],['data','Counts'],['signal','Signal timing'],['hcm','HCM analysis'],['report','Report']];
 let tab=localStorage.getItem('dtr.tab')||'sites';
+let company='';try{company=localStorage.getItem('bh.company')||''}catch(e){}
+const TIERS={sparrow:'Sparrow — count unit',hawk:'Hawk — signal unit',osprey:'Osprey — corridor unit'};
 let data=null,dataFor=null; // parsed events for current site
 let win='all'; // signal analysis window
 let map=null,layers={},lastView=null;
@@ -129,8 +131,8 @@ async function demoSite(){const s=newSite();s.name='Sample — Main St & Oak St'
  s.approaches=[{dir:'NB',leg:'S',name:'Main St',lanes:2,L:1,T:1,R:0,phaseT:2,phaseL:5},{dir:'SB',leg:'N',name:'Main St',lanes:2,L:1,T:1,R:0,phaseT:6,phaseL:1},{dir:'EB',leg:'W',name:'Oak St',lanes:1,L:0,T:1,R:0,phaseT:4,phaseL:7},{dir:'WB',leg:'E',name:'Oak St',lanes:1,L:0,T:1,R:0,phaseT:8,phaseL:3}];
  s.units=[{key:'demo1',id:'MAI-NE',name:'Main St NE',street:'Main St',pos:'NE',lat:43.0713,lon:-75.2859,heading:225,mountFt:20,covers:['NB','SB','EB','WB'],start:'',end:'',v2x:false,lines:{},rois:[]}];
  sites.push(s);curId=s.id;save();await idb.set('csv-'+s.id,TA.demo('2026-12-03'));data=null;tab='data';render()}
-function exportAll(){download('decker-traffic-sites.json',JSON.stringify({v:1,sites},null,1),'application/json')}
-async function importAll(f){if(!f)return;try{const j=JSON.parse(await f.text());const arr=j.sites||[];arr.forEach(s=>{const i=sites.findIndex(x=>x.id===s.id);if(i>=0)sites[i]=s;else sites.push(s)});save();render();alert(`Restored ${arr.length} site(s). Count data is not in the backup; re-import the CSV files.`)}catch(e){alert('That file is not a Decker Traffic backup.')}}
+function exportAll(){download('birdhouse-traffic-sites.json',JSON.stringify({v:1,sites},null,1),'application/json')}
+async function importAll(f){if(!f)return;try{const j=JSON.parse(await f.text());const arr=j.sites||[];arr.forEach(s=>{const i=sites.findIndex(x=>x.id===s.id);if(i>=0)sites[i]=s;else sites.push(s)});save();render();alert(`Restored ${arr.length} site(s). Count data is not in the backup; re-import the CSV files.`)}catch(e){alert('That file is not a Birdhouse Traffic backup.')}}
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:type||'text/plain'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 
 // ---------- Setup & map ----------
@@ -231,7 +233,8 @@ ${s.units.map((u,i)=>`<div class="card"><div class="row" style="justify-content:
 <div class="row"><label style="width:120px">Street</label><input data-k="units.${i}.street" data-change data-re list="streets" value="${esc(u.street||'')}" placeholder="street it's on" style="flex:1"></div>
 <div class="row" style="margin-top:6px"><label style="width:120px">Position</label><select data-k="units.${i}.pos" data-re><option value="">—</option>${POS8.map(p=>`<option value="${p}" ${u.pos===p?'selected':''}>${p} — ${POSNAME[p]}</option>`).join('')}</select>
 <button class="b alt sm" onclick="const s=site(),u=s.units[${i}];autoUnit(u,s);nameUnits(s);save();render()" title="Street and position from where the unit sits on the map">From map</button></div>
-<p class="status" style="margin:6px 0 0">ID <b>${esc(u.id)}</b> · Wi-Fi <b>DECKER-${esc(u.id)}</b> · files <b>${esc(u.id)}_date.csv</b>. Install with <code>bash install.sh ${esc(u.id)} '&lt;wifi password&gt;'</code></p>
+<p class="status" style="margin:6px 0 0">ID <b>${esc(u.id)}</b> · Wi-Fi <b>BIRDHOUSE-${esc(u.id)}</b> · files <b>${esc(u.id)}_date.csv</b>. Install with <code>bash install.sh ${esc(u.id)} '&lt;wifi password&gt;'</code></p>
+<div class="row" style="margin-top:6px"><label style="width:120px">Unit</label><select data-k="units.${i}.tier">${Object.entries(TIERS).map(([k,v])=>`<option value="${k}" ${(u.tier||'hawk')===k?'selected':''}>${v}</option>`).join('')}</select></div>
 <div class="row" style="margin-top:6px"><label style="width:120px">Camera faces</label><input data-k="units.${i}.heading" data-num type="number" min="0" max="359" value="${u.heading??''}" style="width:90px"> <span class="status">degrees (0 = north)</span></div>
 <div class="row" style="margin-top:6px"><label style="width:120px">Mount height</label><input data-k="units.${i}.mountFt" data-num type="number" value="${u.mountFt??''}" style="width:90px"> <span class="status">ft</span></div>
 <div class="row" style="margin-top:6px"><label style="width:120px">Start</label><input type="datetime-local" data-k="units.${i}.start" value="${esc(u.start)}"></div>
@@ -277,8 +280,8 @@ function setupCal(i){const s=site(),u=s.units[i],cv=$('#cal'+i);if(!cv)return;co
   u._last=tool;save();draw();$('#calmsg'+i).textContent=calSummary(u);const sel=$('#tool'+i);if(sel.selectedIndex<sel.options.length-1)sel.selectedIndex++}}
 function undoCal(i){const u=site().units[i],k=u._last;if(!k)return;if(k.startsWith('sig:')){const[,ph,c]=k.split(':');u.rois=u.rois.filter(r=>!(r.p==ph&&r.c===c))}else delete u.lines[k];u._last=null;save();setupCal(i);$('#calmsg'+i).textContent=calSummary(u)}
 function dlConfig(i){const s=site(),u=s.units[i];
- const cfg={format:'decker-traffic-unit/1',site:{id:s.id,name:s.name,address:s.addr,lat:s.center?s.center[0]:s.lat,lon:s.center?s.center[1]:s.lon},
-  unit:{id:u.id,name:u.name,lat:u.lat,lon:u.lon,heading_deg:u.heading===''?null:u.heading,mount_ft:u.mountFt},
+ const cfg={format:'birdhouse-traffic-unit/1',site:{id:s.id,name:s.name,address:s.addr,lat:s.center?s.center[0]:s.lat,lon:s.center?s.center[1]:s.lon},
+  unit:{id:u.id,name:u.name,tier:u.tier||'hawk',lat:u.lat,lon:u.lon,heading_deg:u.heading===''?null:u.heading,mount_ft:u.mountFt},
   schedule:{start:u.start||null,stop:u.end||null},
   approaches:s.approaches.filter(a=>u.covers.includes(a.dir)).map(a=>({dir:a.dir,leg:a.leg||TA.legOf(a.dir),street:a.name,lanes:a.lanes,L:a.L,T:a.T,R:a.R,phase_through:a.phaseT||null,phase_left:a.phaseL||null})),
   lines:u.lines||{},signal_lamps:(u.rois||[]).map(r=>({phase:r.p,color:r.c,box:[r.x,r.y,r.w,r.h]})),
@@ -412,8 +415,8 @@ ${r.groups.map(g=>`<tr><td><b>${g.dir}</b></td><td>${typ[g.type]} <span class="s
 
 // ---------- Report ----------
 function REPORT(){const s=site(),d=data;const pk=d&&d.veh.length?TA.peaks(TA.bins(d.veh)):[];const tot=d&&d.veh.length?TA.totals(d.veh):null;const r=d&&d.sig.length?TA.signal(d.sig):null;
- return`<div class="row noprint" style="justify-content:space-between"><h2>Report</h2><button class="b" onclick="print()">Print / save PDF</button></div>
-<div class="card"><h2 style="margin-bottom:2px">${esc(s.name)}</h2><div class="status">${esc(s.addr||'')} · Decker Engineering · prepared ${fmtD(Date.now())}</div>
+ return`<div class="row noprint" style="justify-content:space-between"><h2>Report</h2><div class="row"><input id="coName" value="${esc(company)}" placeholder="Company name for reports" onchange="company=this.value.trim();try{localStorage.setItem('bh.company',company)}catch(e){};render()" style="width:220px"><button class="b" onclick="print()">Print / save PDF</button></div></div>
+<div class="card"><h2 style="margin-bottom:2px">${esc(s.name)}</h2><div class="status">${esc(s.addr||'')}${company?' · '+esc(company):''} · prepared ${fmtD(Date.now())}</div>
 <h3 style="margin-top:14px">Intersection</h3>${s.approaches.length?`<table><tr><th>Approach</th><th>Street</th><th class="n">Lanes</th><th>Lane use</th><th class="n">Phases</th></tr>${s.approaches.map(a=>`<tr><td>${a.dir}</td><td>${esc(a.name)}</td><td class="n">${a.lanes}</td><td>${[a.L&&a.L+' left',a.T&&a.T+' thru',a.R&&a.R+' right'].filter(Boolean).join(', ')||'—'}</td><td class="n">${[a.phaseT,a.phaseL].filter(Boolean).map(p=>'φ'+p).join(' / ')||'—'}</td></tr>`).join('')}</table>`:'<p class="status">No approaches entered.</p>'}
 ${tot?`<h3 style="margin-top:14px">Counts</h3><p>${f0(tot.n)} vehicles counted ${fmtD(tot.start)}, ${fmtT(tot.start)}–${fmtT(tot.end)}; ${f1(100*((tot.byC.truck||0)+(tot.byC.bus||0))/tot.n)}% heavy vehicles.</p>
 <table><tr><th>Period</th><th>Peak hour</th><th class="n">Volume</th><th class="n">PHF</th><th class="n">Heavy %</th></tr>${pk.map(p=>`<tr><td>${p.label}</td>${p.ph?`<td>${fmtT(p.ph.start)}–${fmtT(p.ph.end)}</td><td class="n">${f0(p.ph.vol)}</td><td class="n">${p.ph.phf.toFixed(2)}</td><td class="n">${p.ph.heavyPct}</td>`:'<td colspan="4">—</td>'}</tr>`).join('')}</table>

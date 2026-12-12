@@ -1,4 +1,4 @@
-// Decker HCM — signalized intersection capacity and level of service.
+// Birdhouse HCM — signalized intersection capacity and level of service.
 // Follows the Highway Capacity Manual signalized-intersection method (Chapter 19 core procedure):
 // lane groups, adjusted saturation flow, capacity, v/c, control delay (uniform delay with progression
 // adjustment + incremental delay), LOS, critical v/c and an approximate 95th-percentile queue.

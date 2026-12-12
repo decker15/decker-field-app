@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Decker Traffic Recorder — phase 2: connected-vehicle SPaT logger (receive only).
+"""Birdhouse Traffic Recorder — phase 2: connected-vehicle SPaT logger (receive only).
 
 Many C-V2X onboard units and roadside-unit SDKs can forward the SAE J2735 messages
 they hear to a computer as decoded JSON over UDP. This script listens for those,
 keeps the SPaT (signal phase and timing) messages, and writes:
 
   data/<unit>_<date>_v2x.jsonl   every SPaT message, as received (for future AI work)
-  data/<unit>-v2x_<date>.csv     sig rows the Decker app reads like the camera's (signal group -> phase)
+  data/<unit>-v2x_<date>.csv     sig rows the Birdhouse app reads like the camera's (signal group -> phase)
 
 It never transmits. Point your C-V2X device's "forward decoded messages" output at this
 Pi's IP and the port in config.json (v2x.listen, default udp://0.0.0.0:47347).

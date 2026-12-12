@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Decker Traffic Recorder — Raspberry Pi unit software.
+"""Birdhouse Traffic Recorder — Raspberry Pi unit software.
 
 Counts vehicles by approach and turning movement and logs signal lamp states
-from one camera, using the config.json made in the Decker Traffic Recorder app.
+from one camera, using the config.json made in the Birdhouse Traffic Recorder app.
 
   python3 recorder.py --snapshot          save snapshot.jpg for calibration in the app
   python3 recorder.py                      record (waits for the scheduled start, stops at the stop time)
@@ -12,6 +12,8 @@ from one camera, using the config.json made in the Decker Traffic Recorder app.
 Output: data/<unit>_<YYYY-MM-DD>.csv with rows  ts,unit,kind,a,b,c
   veh: approach (NB/EB/SB/WB), movement (L/T/R/U/?), class
   sig: phase, state (G/Y/R/D)
+Unit level comes from the setup file (unit.tier): Sparrow counts only; Hawk and Osprey
+also read the signal lamps. Osprey runs extra programs alongside this one (install-osprey.sh).
 Only counts and lamp states are stored. No video or images are kept unless save_video is turned on.
 """
 import argparse
@@ -221,7 +223,7 @@ class Counter2:
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Decker Traffic Recorder unit')
+    ap = argparse.ArgumentParser(description='Birdhouse Traffic Recorder unit')
     ap.add_argument('--config', default='config.json')
     ap.add_argument('--source', help='video file, RTSP URL or USB camera number instead of the Pi camera')
     ap.add_argument('--snapshot', action='store_true', help='save snapshot.jpg and exit')
@@ -244,6 +246,7 @@ def main():
     with open(args.config) as f:
         cfg = json.load(f)
     unit = cfg['unit']['id']
+    tier = (cfg['unit'].get('tier') or 'hawk').lower()   # sparrow = counts only; hawk / osprey = counts + signal lamps
     det = cfg.get('detect', {})
     sched = cfg.get('schedule', {})
     start, stop = parse_time(sched.get('start')), parse_time(sched.get('stop'))
@@ -266,7 +269,7 @@ def main():
     conf = det.get('confidence', 0.35)
 
     log = Log(os.path.join(os.path.dirname(os.path.abspath(args.config)), cfg.get('output', {}).get('folder', 'data')), unit)
-    lamps = Lamps(cfg.get('signal_lamps', []), cfg.get('signal', {}).get('lamp_on_brightness', 0.55), cfg.get('signal', {}).get('debounce_s', 0.4))
+    lamps = Lamps([] if tier == 'sparrow' else cfg.get('signal_lamps', []), cfg.get('signal', {}).get('lamp_on_brightness', 0.55), cfg.get('signal', {}).get('debounce_s', 0.4))
     counter = Counter2(cfg)
     if not counter.ins:
         print('Warning: no entry lines in config.json; vehicles will not be counted (signal states still are).')
@@ -277,7 +280,9 @@ def main():
     _signal.signal(_signal.SIGTERM, stop_handler)
     _signal.signal(_signal.SIGINT, stop_handler)
 
-    print('Recording unit %s. Ctrl+C to stop.' % unit)
+    if tier == 'sparrow' and cfg.get('signal_lamps'):
+        print('Sparrow unit: signal lamp boxes in the setup file are ignored (counts only).')
+    print('Recording %s unit %s. Ctrl+C to stop.' % (tier.capitalize(), unit))
     base = os.path.dirname(os.path.abspath(args.config))
     started = now_iso()
     frames, t_stat, t_fps, t_prev = 0, 0, time.time(), 0
@@ -303,7 +308,7 @@ def main():
                 cv2.line(view, (int(a[0] * W), int(a[1] * H)), (int(b[0] * W), int(b[1] * H)), (0, 230, 118) if k.startswith('in') else (0, 145, 255), 2)
                 cv2.putText(view, k, (int(a[0] * W), int(a[1] * H) - 4), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
             cv2.putText(view, ' '.join('φ%s:%s' % (p, s) for p, s in sorted(lamps.state.items())), (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
-            cv2.imshow('Decker recorder', view)
+            cv2.imshow('Birdhouse recorder', view)
             if cv2.waitKey(1) & 0xFF == ord('q'):
                 break
         if time.time() - t_prev > 30:  # small picture for aiming / checking on the status page
@@ -316,7 +321,7 @@ def main():
             t_prev = time.time()
         if time.time() - t_stat > 15:  # heartbeat for the on-site status page
             fps = frames / max(1e-6, time.time() - t_fps)
-            status = {'unit': unit, 'name': cfg['unit'].get('name', unit), 'started': started, 'time': now_iso(), 'fps': round(fps, 1),
+            status = {'unit': unit, 'tier': tier, 'name': cfg['unit'].get('name', unit), 'started': started, 'time': now_iso(), 'fps': round(fps, 1),
                       'vehicles': log.counts['veh'], 'signal_changes': log.counts['sig'], 'pedestrians': log.counts['ped'], 'phases': lamps.state}
             try:
                 status['cpu_temp_c'] = int(open('/sys/class/thermal/thermal_zone0/temp').read()) / 1000

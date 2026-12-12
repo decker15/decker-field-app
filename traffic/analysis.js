@@ -1,4 +1,4 @@
-// Decker Traffic Recorder — analysis (pure functions, no DOM). Works in the browser and in Node for tests.
+// Birdhouse Traffic Recorder — analysis (pure functions, no DOM). Works in the browser and in Node for tests.
 (function (root) {
   const LEGS = ['N', 'E', 'S', 'W'];
   const DIRS = ['NB', 'EB', 'SB', 'WB'];

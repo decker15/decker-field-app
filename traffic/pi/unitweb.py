@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Decker Traffic Recorder — on-site status and control page.
+"""Birdhouse Traffic Recorder — on-site status and control page.
 
-Runs on each Pi as its own service. Join the unit's Wi-Fi (e.g. DECKER-GEN-NE) with your
+Runs on each Pi as its own service. Join the unit's Wi-Fi (e.g. BIRDHOUSE-GEN-NE) with your
 phone and open http://10.42.0.1:8080 to:
   * see recording status, vehicles counted, signal changes, frame rate, temperature, storage,
     clock and battery voltage
@@ -31,7 +31,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CONF = {'password': 'decker', 'port': 8080, 'shutdown_volts': 12.0, 'resume_note': '', 'ina226_address': 0x40, 'service': 'decker-recorder'}
+CONF = {'password': 'birdhouse', 'port': 8080, 'shutdown_volts': 12.0, 'resume_note': '', 'ina226_address': 0x40, 'service': 'birdhouse-recorder'}
 try:
     CONF.update(json.load(open(os.path.join(HERE, 'unit.conf'))))
 except (OSError, ValueError):
@@ -128,7 +128,7 @@ h1{font-size:18px;margin:0}main{padding:12px;max-width:720px;margin:auto}.c{back
 <img src="/preview.jpg?%(now)s" alt="No picture yet"><br><a class="b alt" href="/preview.jpg" download>Save picture</a>
 <form method=post action=/snapshot style=display:inline><button class=alt>Take calibration snapshot</button></form><a class="b alt" href="/snapshot.jpg" download>Download snapshot.jpg</a></div>
 <div class=c><b>Recording</b><br><form method=post action=/svc style=display:inline><button name=a value=start>Start</button><button name=a value=restart class=alt>Restart</button><button name=a value=stop class=alt>Stop</button></form>
-<form method=post action=/config enctype=multipart/form-data><p><small>Upload the setup file from the Decker app (saved as config.json; recording restarts):</small><br><input type=file name=f accept=".json" required> <button class=alt>Upload</button></p></form></div>
+<form method=post action=/config enctype=multipart/form-data><p><small>Upload the setup file from the Birdhouse app (saved as config.json; recording restarts):</small><br><input type=file name=f accept=".json" required> <button class=alt>Upload</button></p></form></div>
 <div class=c><b>Data</b> <a class=b href=/data.zip>Download all count files (.zip)</a><br><small>%(files)s</small></div>
 <p><small>Refreshes every 15 s. <a href=/status.json>status.json</a></small></p></main>
 <script>setInterval(()=>{document.getElementById('ph').textContent=new Date().toLocaleTimeString()},1000);setTimeout(()=>location.reload(),15000)</script></body></html>"""
@@ -139,11 +139,11 @@ class H(BaseHTTPRequestHandler):
         pass
 
     def auth(self):
-        want = 'Basic ' + base64.b64encode(('decker:%s' % CONF['password']).encode()).decode()
+        want = 'Basic ' + base64.b64encode(('birdhouse:%s' % CONF['password']).encode()).decode()
         if self.headers.get('Authorization') == want:
             return True
         self.send_response(401)
-        self.send_header('WWW-Authenticate', 'Basic realm="Decker unit"')
+        self.send_header('WWW-Authenticate', 'Basic realm="Birdhouse unit"')
         self.end_headers()
         return False
 
@@ -238,9 +238,9 @@ class H(BaseHTTPRequestHandler):
                 data = part[0].split(b'\r\n\r\n', 1)[1].rsplit(b'\r\n', 1)[0]
                 try:
                     j = json.loads(data)
-                    assert j.get('format', '').startswith('decker-traffic-unit')
+                    assert j.get('format', '').startswith(('birdhouse-traffic-unit', 'birdhouse-traffic-unit'))
                 except Exception:  # noqa: BLE001
-                    return self.send('That is not a Decker unit setup file. <a href=/>Back</a>', code=400)
+                    return self.send('That is not a Birdhouse unit setup file. <a href=/>Back</a>', code=400)
                 if os.path.exists(P('config.json')):
                     shutil.copy(P('config.json'), P('config.prev.json'))
                 open(P('config.json'), 'wb').write(data)
@@ -251,5 +251,5 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     threading.Thread(target=battery_loop, daemon=True).start()
-    print('Decker unit page on port %s' % CONF['port'])
+    print('Birdhouse unit page on port %s' % CONF['port'])
     ThreadingHTTPServer(('0.0.0.0', int(CONF['port'])), H).serve_forever()
