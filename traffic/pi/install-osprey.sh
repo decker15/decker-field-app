@@ -7,6 +7,7 @@
 #     a few milliseconds (needed for offsets, progression and arrivals on green between units)
 #   - radar speed logger (OmniPreSense OPS243 on USB)        birdhouse-radar.service
 #   - connected-vehicle SPaT logger, listen only              birdhouse-v2x.service
+#   - anonymized Bluetooth travel times, listen only     birdhouse-bt.service
 #   - upload of count files over the cellular modem          birdhouse-upload.timer (every 15 min)
 # The cellular modem (USB or HAT) is set up with NetworkManager; see the build guide.
 set -e
@@ -59,6 +60,19 @@ RestartSec=10
 [Install]
 WantedBy=multi-user.target
 EOF
+sudo tee /etc/systemd/system/birdhouse-bt.service >/dev/null <<'EOF2'
+[Unit]
+Description=Birdhouse Osprey anonymized Bluetooth travel-time logger (receive only)
+After=bluetooth.target
+[Service]
+User=pi
+WorkingDirectory=/home/pi/birdhouse
+ExecStart=/home/pi/birdhouse/venv/bin/python /home/pi/birdhouse/bt_logger.py
+Restart=always
+RestartSec=10
+[Install]
+WantedBy=multi-user.target
+EOF2
 sudo tee /etc/systemd/system/birdhouse-upload.service >/dev/null <<'EOF'
 [Unit]
 Description=Birdhouse Osprey upload of count files
@@ -78,10 +92,12 @@ OnUnitActiveSec=15min
 [Install]
 WantedBy=timers.target
 EOF
-venv/bin/pip install -q pyserial
+venv/bin/pip install -q pyserial bleak
 sudo systemctl daemon-reload
 sudo systemctl enable birdhouse-radar birdhouse-v2x birdhouse-upload.timer
 sudo systemctl restart birdhouse-radar birdhouse-v2x birdhouse-upload.timer
+# Bluetooth travel times start only once monitoring.corridor_secret is set in config.json
+if grep -q corridor_secret config.json 2>/dev/null; then sudo systemctl enable --now birdhouse-bt; else echo "Bluetooth logger installed but off: add monitoring.corridor_secret to config.json, then: sudo systemctl enable --now birdhouse-bt"; fi
 echo
 echo "Osprey extras installed."
 echo "  Check GPS time:   chronyc sources    (GPS line should show * or + after a few minutes outdoors)"
